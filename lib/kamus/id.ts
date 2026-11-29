@@ -527,6 +527,79 @@ export const id = {
     },
   },
 
+  /**
+   * Pesan dari server action.
+   *
+   * Server action tidak bisa memanggil kamus() — lang() hanya hidup di
+   * komponen server — jadi bahasanya dikirim lewat kolom tersembunyi di
+   * setiap formulir (lihat components/customer/InputBahasa.tsx).
+   */
+  kesalahan: {
+    // Validasi formulir
+    waWajib: "Nomor WhatsApp wajib diisi.",
+    waSalah: "Nomor WhatsApp tidak valid. Contoh: 0812-3456-7890.",
+    passwordWajib: "Kata sandi wajib diisi.",
+    passwordPendek: "Kata sandi minimal {min} karakter.",
+    passwordPanjang: "Kata sandi maksimal {maks} karakter.",
+    namaWajib: "Nama wajib diisi.",
+    namaPendek: "Nama minimal 2 karakter.",
+    namaPanjang: "Nama maksimal 100 karakter.",
+    konfirmasiWajib: "Konfirmasi kata sandi wajib diisi.",
+    konfirmasiTidakCocok: "Kata sandi dan konfirmasinya tidak sama.",
+    passwordLamaWajib: "Kata sandi saat ini wajib diisi.",
+    konfirmasiBaruWajib: "Konfirmasi kata sandi baru wajib diisi.",
+    konfirmasiBaruTidakCocok: "Kata sandi baru dan konfirmasinya tidak sama.",
+    kodeKlaimWajib: "Kode klaim wajib diisi.",
+    kodeKlaimFormat: "Format kode klaim tidak valid. Contoh: K7M2P-9XQ4T.",
+    catatanPanjang: "Catatan maksimal 300 karakter.",
+    pilihPaket: "Silakan pilih paket.",
+    pilihMetode: "Silakan pilih metode pembayaran.",
+    nomorInvoiceWajib: "Nomor invoice wajib diisi.",
+    nomorInvoiceSalah: "Nomor invoice tidak valid.",
+    dataTidakValid: "Data tidak valid.",
+
+    // Daftar, masuk, akun
+    waSudahTerdaftar: "Nomor WhatsApp ini sudah terdaftar. Silakan masuk, atau hubungi kami kalau lupa kata sandi.",
+    waSudahTerdaftarMasuk: "Nomor WhatsApp ini sudah terdaftar. Silakan masuk.",
+    daftarGagal: "Pendaftaran gagal. Coba lagi sebentar lagi.",
+    masukSalah: "Nomor WhatsApp atau kata sandi salah.",
+    serverSibuk: "Server sedang sibuk. Silakan coba lagi.",
+    akunDinonaktifkan: "Akun ini sedang dinonaktifkan. Hubungi kami lewat WhatsApp.",
+    sesiHabis: "Sesi Anda sudah berakhir. Silakan masuk lagi.",
+    passwordLamaSalah: "Kata sandi saat ini salah.",
+    gantiPasswordGagal: "Kata sandi tidak bisa diubah. Silakan coba lagi.",
+    passwordBerhasil: "Kata sandi berhasil diubah. Perangkat lain otomatis dikeluarkan.",
+
+    // Klaim pesanan
+    kodeKlaimTidakDikenal: "Kode klaim tidak dikenali. Periksa lagi, atau minta kode baru ke kami.",
+    kodeKlaimKedaluwarsa: "Kode klaim ini sudah kedaluwarsa. Minta kode baru lewat WhatsApp.",
+    pesananSudahDiklaim: "Pesanan ini sudah terdaftar di akun lain. Hubungi kami kalau ini memang milik Anda.",
+    klaimGagal: "Klaim tidak bisa diproses. Coba lagi sebentar lagi.",
+    klaimBerhasil: "Pesanan {no} berhasil ditambahkan ke akun Anda.",
+
+    // Checkout & invoice
+    checkoutMati: "Checkout online sedang tidak tersedia. Silakan pesan lewat WhatsApp.",
+    paketHilang: "Paket itu sudah tidak tersedia. Silakan pilih yang lain.",
+    otomatisMati: "Pembayaran otomatis sedang tidak tersedia.",
+    metodeTidakTersedia: "Metode pembayaran itu tidak tersedia.",
+    pesananTidakDitemukan: "Pesanan itu tidak ditemukan di akun Anda.",
+    perpanjanganSudahAda: "Anda sudah punya invoice perpanjangan yang berjalan untuk pesanan itu.",
+    terlaluBanyakInvoice:
+      "Anda masih punya {maks} invoice yang belum dibayar. Bayar atau batalkan salah satunya dulu.",
+    nominalBentrok: "Terlalu banyak invoice terbuka saat ini. Coba lagi beberapa menit lagi.",
+    invoiceGagal: "Invoice tidak bisa dibuat. Coba lagi sebentar lagi.",
+    invoiceTidakDitemukan: "Invoice tidak ditemukan.",
+    invoiceKedaluwarsa:
+      "Invoice ini sudah kedaluwarsa. Silakan buat yang baru — atau chat kami kalau uangnya terlanjur dikirim.",
+    invoiceTidakBisaDiubah: "Invoice ini sudah tidak bisa diubah. Silakan muat ulang halaman.",
+    konfirmasiGagal: "Konfirmasi Anda tidak bisa dicatat. Coba lagi sebentar lagi.",
+    konfirmasiDiterima: "Terima kasih — konfirmasi Anda kami terima dan pembayarannya segera kami cek.",
+    invoiceTidakBisaDibatalkan: "Invoice ini sudah tidak bisa dibatalkan. Silakan muat ulang halaman.",
+    batalGagal: "Invoice tidak bisa dibatalkan. Coba lagi sebentar lagi.",
+    invoiceDibatalkan: "Invoice dibatalkan.",
+
+    terlaluSering: "Terlalu sering mencoba. Tunggu sebentar lalu coba lagi.",
+  },
   dasbor: {
     meta: "Detail Pesanan",
     nomorPesanan: "Nomor pesanan",

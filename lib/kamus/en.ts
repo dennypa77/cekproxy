@@ -525,6 +525,72 @@ export const en: Kamus = {
     },
   },
 
+  kesalahan: {
+    // Validasi formulir
+    waWajib: "WhatsApp number is required.",
+    waSalah: "Invalid WhatsApp number. Example: 0812-3456-7890.",
+    passwordWajib: "Password is required.",
+    passwordPendek: "Password must be at least {min} characters.",
+    passwordPanjang: "Password must be at most {maks} characters.",
+    namaWajib: "Name is required.",
+    namaPendek: "Name must be at least 2 characters.",
+    namaPanjang: "Name must be at most 100 characters.",
+    konfirmasiWajib: "Please confirm your password.",
+    konfirmasiTidakCocok: "Password and confirmation do not match.",
+    passwordLamaWajib: "Current password is required.",
+    konfirmasiBaruWajib: "Please confirm your new password.",
+    konfirmasiBaruTidakCocok: "New password and confirmation do not match.",
+    kodeKlaimWajib: "Claim code is required.",
+    kodeKlaimFormat: "Invalid claim code format. Example: K7M2P-9XQ4T.",
+    catatanPanjang: "Note can be at most 300 characters.",
+    pilihPaket: "Please choose a plan.",
+    pilihMetode: "Please choose a payment method.",
+    nomorInvoiceWajib: "Invoice number is required.",
+    nomorInvoiceSalah: "Invalid invoice number.",
+    dataTidakValid: "Invalid data.",
+
+    // Daftar, masuk, akun
+    waSudahTerdaftar: "This WhatsApp number is already registered. Please log in, or contact us if you forgot your password.",
+    waSudahTerdaftarMasuk: "This WhatsApp number is already registered. Please log in.",
+    daftarGagal: "Registration failed. Please try again in a moment.",
+    masukSalah: "Incorrect WhatsApp number or password.",
+    serverSibuk: "The server is busy. Please try again.",
+    akunDinonaktifkan: "This account is currently disabled. Contact us on WhatsApp.",
+    sesiHabis: "Your session has expired. Please log in again.",
+    passwordLamaSalah: "Current password is incorrect.",
+    gantiPasswordGagal: "Could not change your password. Please try again.",
+    passwordBerhasil: "Password changed. Other devices have been signed out automatically.",
+
+    // Klaim pesanan
+    kodeKlaimTidakDikenal: "Claim code not recognized. Check it again, or request a new code from us.",
+    kodeKlaimKedaluwarsa: "This claim code has expired. Request a new one on WhatsApp.",
+    pesananSudahDiklaim: "This order is already registered to another account. Contact us if it's yours.",
+    klaimGagal: "Could not process the claim. Please try again in a moment.",
+    klaimBerhasil: "Order {no} was added to your account.",
+
+    // Checkout & invoice
+    checkoutMati: "Online checkout isn't available right now. Please message us on WhatsApp to order.",
+    paketHilang: "That plan is no longer available. Please pick another one.",
+    otomatisMati: "Automatic payment is not available right now.",
+    metodeTidakTersedia: "That payment method is not available.",
+    pesananTidakDitemukan: "That order was not found in your account.",
+    perpanjanganSudahAda: "You already have an open renewal invoice for that order.",
+    terlaluBanyakInvoice:
+      "You already have {maks} unpaid invoices. Please pay or cancel one of them first.",
+    nominalBentrok: "Too many invoices are open right now. Please try again in a few minutes.",
+    invoiceGagal: "Could not create the invoice. Please try again in a moment.",
+    invoiceTidakDitemukan: "Invoice not found.",
+    invoiceKedaluwarsa:
+      "This invoice has expired. Please create a new one, or message us on WhatsApp if you already paid.",
+    invoiceTidakBisaDiubah: "This invoice can no longer be updated. Please refresh the page.",
+    konfirmasiGagal: "Could not record your confirmation. Please try again in a moment.",
+    konfirmasiDiterima: "Thanks — we've received your confirmation and will check the payment shortly.",
+    invoiceTidakBisaDibatalkan: "This invoice can no longer be canceled. Please refresh the page.",
+    batalGagal: "Could not cancel the invoice. Please try again in a moment.",
+    invoiceDibatalkan: "Invoice canceled.",
+
+    terlaluSering: "Too many attempts. Please wait a minute and try again.",
+  },
   dasbor: {
     meta: "Order Details",
     nomorPesanan: "Order number",

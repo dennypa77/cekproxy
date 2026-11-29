@@ -6,6 +6,7 @@ import { Modal } from "@/components/Modal";
 import { CheckIcon } from "@/components/icons";
 import { Badge, Button, buttonClass, cn, inputClass, labelClass } from "@/components/ui";
 import { useKamus } from "@/components/KamusProvider";
+import { InputBahasa } from "@/components/customer/InputBahasa";
 import { useServerForm } from "@/components/useServerForm";
 import { countryName } from "@/lib/format";
 import { isiVar, jalur } from "@/lib/i18n";
@@ -683,6 +684,7 @@ function FormInvoice({
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-4">
+      <InputBahasa />
       <input type="hidden" name="sku" value={pilihan.sku} />
       {pilihan.extendOrderId && <input type="hidden" name="extend_order_id" value={pilihan.extendOrderId} />}
       {perluLokasi && <input type="hidden" name="lokasi" value={lokasi} />}

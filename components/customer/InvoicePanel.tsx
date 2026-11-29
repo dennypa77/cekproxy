@@ -8,6 +8,7 @@ import { isiVar } from "@/lib/i18n";
 import { AlertIcon, CheckIcon, ClockIcon, CopyIcon } from "@/components/icons";
 import { Button, cn } from "@/components/ui";
 import { useKamus } from "@/components/KamusProvider";
+import { InputBahasa } from "@/components/customer/InputBahasa";
 import { useServerForm } from "@/components/useServerForm";
 import { copyText } from "@/lib/client/clipboard";
 
@@ -161,6 +162,7 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
           <p className="mt-1 text-sm text-muted">{k.invoice.bayarOtomatisPetunjuk}</p>
 
           <form ref={bukaBayar.formRef} onSubmit={bukaBayar.onSubmit} className="mt-5 space-y-3">
+            <InputBahasa />
             <input type="hidden" name="invoice_no" value={invoice.invoiceNo} />
             <Button type="submit" size="lg" loading={bukaBayar.pending} className="w-full">
               {k.invoice.bayarSekarang}
@@ -205,6 +207,7 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
           )}
 
           <form ref={bayar.formRef} onSubmit={bayar.onSubmit} className="mt-5 space-y-3">
+            <InputBahasa />
             <input type="hidden" name="invoice_no" value={invoice.invoiceNo} />
             <Button type="submit" size="lg" loading={bayar.pending} className="w-full">
               {k.invoice.sudahTransfer}
@@ -284,6 +287,7 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
 
       {menungguBayar && (
         <form ref={batal.formRef} onSubmit={batal.onSubmit} className="flex justify-center">
+          <InputBahasa />
           <input type="hidden" name="invoice_no" value={invoice.invoiceNo} />
           <Button type="submit" variant="ghost" size="sm" loading={batal.pending}>
             {k.invoice.batalkan}

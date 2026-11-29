@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { claimOrderAction, loginCustomerAction, registerCustomerAction } from "@/app/_actions/account";
 import { useKamus } from "@/components/KamusProvider";
+import { InputBahasa } from "@/components/customer/InputBahasa";
 import { ResultDetails } from "@/components/ResultDetails";
 import { Button, inputClass, labelClass } from "@/components/ui";
 import { useServerForm } from "@/components/useServerForm";
@@ -46,11 +47,12 @@ export function RegisterForm({ next }: { next?: string }) {
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-4">
+      <InputBahasa />
       {next && <input type="hidden" name="next" value={next} />}
 
       <div>
         <label className={labelClass} htmlFor="nama">
-          Name
+          {k.akun.form.nama}
         </label>
         <input id="nama" name="nama" required autoComplete="name" maxLength={100} className={inputClass} />
       </div>
@@ -60,7 +62,7 @@ export function RegisterForm({ next }: { next?: string }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={labelClass} htmlFor="password">
-            Password
+            {k.akun.form.password}
           </label>
           <input
             id="password"
@@ -75,7 +77,7 @@ export function RegisterForm({ next }: { next?: string }) {
         </div>
         <div>
           <label className={labelClass} htmlFor="password_konfirmasi">
-            Repeat password
+            {k.akun.form.ulangiPassword}
           </label>
           <input
             id="password_konfirmasi"
@@ -109,13 +111,14 @@ export function LoginForm({ next }: { next?: string }) {
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-4">
+      <InputBahasa />
       {next && <input type="hidden" name="next" value={next} />}
 
       <WaField id="login_wa" />
 
       <div>
         <label className={labelClass} htmlFor="login_password">
-          Password
+          {k.akun.form.password}
         </label>
         <input
           id="login_password"
@@ -151,6 +154,7 @@ export function ClaimForm() {
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-4">
+      <InputBahasa />
       <div>
         <label className={labelClass} htmlFor="kode">
           Claim code from the admin

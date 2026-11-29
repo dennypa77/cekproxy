@@ -20,7 +20,7 @@ import {
 } from "@/lib/password";
 import type { AdminActionState } from "@/lib/public-types";
 import { findMetode } from "@/lib/payment";
-import { hitCustomRateLimit, hitRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
+import { hitCustomRateLimit, hitRateLimit } from "@/lib/rate-limit";
 import {
   INVOICE_TTL_JAM,
   kabariDiscord,
@@ -30,6 +30,8 @@ import {
 import { mulaiPembayaranTripay } from "@/lib/services/pembayaran";
 import { channelDariMetode, tripayAktif } from "@/lib/tripay";
 import { normalizeWaNumber, WA_NUMBER_PATTERN } from "@/lib/wa-number";
+import { BAHASA_BAWAAN, isBahasa, isiVar } from "@/lib/i18n";
+import { kamusUntuk, type Kamus } from "@/lib/kamus";
 
 // ---------------------------------------------------------------------------
 // Helper (konvensi sama dengan app/admin/actions.ts)
@@ -44,8 +46,35 @@ function formObject(formData: FormData): Record<string, string> {
   return result;
 }
 
-function firstIssue(error: z.ZodError): string {
-  return error.issues[0]?.message ?? "Invalid data.";
+/**
+ * Kamus untuk permintaan ini, dari kolom tersembunyi "bahasa".
+ *
+ * Server action tidak bisa memanggil kamus(): lang() hanya hidup di komponen
+ * server. Nilai yang tidak dikenal (atau formulir lama yang belum mengirim
+ * kolomnya) jatuh ke bahasa bawaan — jadi yang terburuk terjadi cuma pesan
+ * berbahasa Indonesia, bukan kegagalan.
+ */
+function kamusForm(formData: FormData): Kamus {
+  const nilai = formData.get("bahasa");
+  const kode = typeof nilai === "string" ? nilai : undefined;
+  return kamusUntuk(isBahasa(kode) ? kode : BAHASA_BAWAAN);
+}
+
+/**
+ * Pesan validasi pertama, diterjemahkan.
+ *
+ * Skema zod menyimpan KUNCI kamus berawalan "@", bukan kalimat jadi: skema
+ * dibuat sekali saat modul dimuat, jadi tidak mungkin tahu bahasa siapa yang
+ * akan memakainya. Pesan tanpa awalan "@" diteruskan apa adanya.
+ */
+function firstIssue(k: Kamus, error: z.ZodError): string {
+  const pesan = error.issues[0]?.message;
+  if (!pesan) return k.kesalahan.dataTidakValid;
+  if (!pesan.startsWith("@")) return pesan;
+
+  const kunci = pesan.slice(1) as keyof Kamus["kesalahan"];
+  const teks = k.kesalahan[kunci] ?? pesan;
+  return isiVar(teks, { min: PASSWORD_MIN_LENGTH, maks: PASSWORD_MAX_LENGTH });
 }
 
 function refreshAccount() {
@@ -63,49 +92,49 @@ function safeNext(raw: string | undefined): string {
 }
 
 const waSchema = z
-  .string({ error: "WhatsApp number is required." })
+  .string({ error: "@waWajib" })
   .trim()
   .transform(normalizeWaNumber)
   .refine((value) => WA_NUMBER_PATTERN.test(value), {
-    error: "Invalid WhatsApp number. Example: 0812-3456-7890.",
+    error: "@waSalah",
   });
 
 const passwordSchema = z
-  .string({ error: "Password is required." })
-  .min(PASSWORD_MIN_LENGTH, { error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.` })
-  .max(PASSWORD_MAX_LENGTH, { error: `Password must be at most ${PASSWORD_MAX_LENGTH} characters.` });
+  .string({ error: "@passwordWajib" })
+  .min(PASSWORD_MIN_LENGTH, { error: "@passwordPendek" })
+  .max(PASSWORD_MAX_LENGTH, { error: "@passwordPanjang" });
 
 const namaSchema = z
-  .string({ error: "Name is required." })
+  .string({ error: "@namaWajib" })
   .trim()
-  .min(2, { error: "Name must be at least 2 characters." })
-  .max(100, { error: "Name must be at most 100 characters." });
+  .min(2, { error: "@namaPendek" })
+  .max(100, { error: "@namaPanjang" });
 
 const registerSchema = z
   .object({
     wa_number: waSchema,
     nama: namaSchema,
     password: passwordSchema,
-    password_konfirmasi: z.string({ error: "Please confirm your password." }),
+    password_konfirmasi: z.string({ error: "@konfirmasiWajib" }),
     next: z.string().optional(),
   })
   .refine((data) => data.password === data.password_konfirmasi, {
-    error: "Password and confirmation do not match.",
+    error: "@konfirmasiTidakCocok",
     path: ["password_konfirmasi"],
   });
 
 const loginSchema = z.object({
   wa_number: waSchema,
-  password: z.string({ error: "Password is required." }),
+  password: z.string({ error: "@passwordWajib" }),
   next: z.string().optional(),
 });
 
 const claimSchema = z.object({
   kode: z
-    .string({ error: "Claim code is required." })
+    .string({ error: "@kodeKlaimWajib" })
     .transform(normalizeClaimCode)
     .refine((value) => CLAIM_CODE_PATTERN.test(value), {
-      error: "Invalid claim code format. Example: K7M2P-9XQ4T.",
+      error: "@kodeKlaimFormat",
     }),
 });
 
@@ -114,17 +143,18 @@ const claimSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export async function registerCustomerAction(formData: FormData): Promise<AdminActionState> {
+  const k = kamusForm(formData);
   const ip = await clientIp();
-  if (!(await hitRateLimit("customerRegister", ip))) return fail(RATE_LIMIT_MESSAGE);
+  if (!(await hitRateLimit("customerRegister", ip))) return fail(k.kesalahan.terlaluSering);
 
   const parsed = registerSchema.safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
   const { wa_number, nama, password } = parsed.data;
 
   const repo = db();
   try {
     if (await repo.getCustomerByWa(wa_number)) {
-      return fail("This WhatsApp number is already registered. Please log in, or contact us if you forgot your password.");
+      return fail(k.kesalahan.waSudahTerdaftar);
     }
     const customer = await repo.createCustomer({
       wa_number,
@@ -134,10 +164,10 @@ export async function registerCustomerAction(formData: FormData): Promise<AdminA
     await createCustomerSession(customer);
   } catch (error) {
     if (error instanceof DbError && error.code === "DUPLICATE") {
-      return fail("This WhatsApp number is already registered. Please log in.");
+      return fail(k.kesalahan.waSudahTerdaftarMasuk);
     }
     console.error("[akun] gagal mendaftar", error);
-    return fail("Registration failed. Please try again in a moment.");
+    return fail(k.kesalahan.daftarGagal);
   }
 
   refreshAccount();
@@ -145,14 +175,15 @@ export async function registerCustomerAction(formData: FormData): Promise<AdminA
 }
 
 export async function loginCustomerAction(formData: FormData): Promise<AdminActionState> {
+  const k = kamusForm(formData);
   const ip = await clientIp();
-  if (!(await hitRateLimit("customerLogin", ip))) return fail(RATE_LIMIT_MESSAGE);
+  if (!(await hitRateLimit("customerLogin", ip))) return fail(k.kesalahan.terlaluSering);
 
   const parsed = loginSchema.safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
   const { wa_number, password } = parsed.data;
 
-  const salah = fail("Incorrect WhatsApp number or password.");
+  const salah = fail(k.kesalahan.masukSalah);
   const repo = db();
 
   let customer;
@@ -160,7 +191,7 @@ export async function loginCustomerAction(formData: FormData): Promise<AdminActi
     customer = await repo.getCustomerByWa(wa_number);
   } catch (error) {
     console.error("[akun] gagal membaca akun", error);
-    return fail("The server is busy. Please try again.");
+    return fail(k.kesalahan.serverSibuk);
   }
 
   // Nomor tak dikenal tetap menjalankan verifikasi agar lama responsnya sama.
@@ -169,8 +200,8 @@ export async function loginCustomerAction(formData: FormData): Promise<AdminActi
     return salah;
   }
   // Batas kedua, per akun, supaya satu akun tidak bisa digempur dari banyak IP.
-  if (!(await hitCustomRateLimit(`customer-login:${customer.id}`, 10, 900))) return fail(RATE_LIMIT_MESSAGE);
-  if (customer.is_blocked) return fail("This account is currently disabled. Contact us on WhatsApp.");
+  if (!(await hitCustomRateLimit(`customer-login:${customer.id}`, 10, 900))) return fail(k.kesalahan.terlaluSering);
+  if (customer.is_blocked) return fail(k.kesalahan.akunDinonaktifkan);
   if (!(await verifyPassword(password, customer.password_hash))) return salah;
 
   try {
@@ -194,34 +225,35 @@ export async function logoutCustomerAction(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function claimOrderAction(formData: FormData): Promise<AdminActionState> {
+  const k = kamusForm(formData);
   const customer = await getCustomer();
-  if (!customer) return fail("Your session has expired. Please log in again.");
+  if (!customer) return fail(k.kesalahan.sesiHabis);
 
   const ip = await clientIp();
-  if (!(await hitRateLimit("claim", ip))) return fail(RATE_LIMIT_MESSAGE);
-  if (!(await hitCustomRateLimit(`claim:${customer.id}`, 10, 3600))) return fail(RATE_LIMIT_MESSAGE);
+  if (!(await hitRateLimit("claim", ip))) return fail(k.kesalahan.terlaluSering);
+  if (!(await hitCustomRateLimit(`claim:${customer.id}`, 10, 3600))) return fail(k.kesalahan.terlaluSering);
 
   const parsed = claimSchema.safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   try {
     const order = await db().claimOrder(parsed.data.kode, customer.id);
     refreshAccount();
-    return ok(`Order ${order.shopee_order_no} was added to your account.`);
+    return ok(isiVar(k.kesalahan.klaimBerhasil, { no: order.shopee_order_no }));
   } catch (error) {
     if (error instanceof DbError) {
       if (error.code === "CLAIM_CODE_INVALID") {
-        return fail("Claim code not recognized. Check it again, or request a new code from us.");
+        return fail(k.kesalahan.kodeKlaimTidakDikenal);
       }
       if (error.code === "CLAIM_CODE_EXPIRED") {
-        return fail("This claim code has expired. Request a new one on WhatsApp.");
+        return fail(k.kesalahan.kodeKlaimKedaluwarsa);
       }
       if (error.code === "ALREADY_CLAIMED") {
-        return fail("This order is already registered to another account. Contact us if it's yours.");
+        return fail(k.kesalahan.pesananSudahDiklaim);
       }
     }
     console.error("[akun] gagal klaim", error);
-    return fail("Could not process the claim. Please try again in a moment.");
+    return fail(k.kesalahan.klaimGagal);
   }
 }
 
@@ -231,24 +263,25 @@ export async function claimOrderAction(formData: FormData): Promise<AdminActionS
 
 const changePasswordSchema = z
   .object({
-    password_lama: z.string({ error: "Current password is required." }),
+    password_lama: z.string({ error: "@passwordLamaWajib" }),
     password_baru: passwordSchema,
-    password_konfirmasi: z.string({ error: "Please confirm your new password." }),
+    password_konfirmasi: z.string({ error: "@konfirmasiBaruWajib" }),
   })
   .refine((data) => data.password_baru === data.password_konfirmasi, {
-    error: "New password and confirmation do not match.",
+    error: "@konfirmasiBaruTidakCocok",
     path: ["password_konfirmasi"],
   });
 
 export async function changePasswordAction(formData: FormData): Promise<AdminActionState> {
+  const k = kamusForm(formData);
   const customer = await getCustomer();
-  if (!customer) return fail("Your session has expired. Please log in again.");
+  if (!customer) return fail(k.kesalahan.sesiHabis);
 
   const parsed = changePasswordSchema.safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   if (!(await verifyPassword(parsed.data.password_lama, customer.password_hash))) {
-    return fail("Current password is incorrect.");
+    return fail(k.kesalahan.passwordLamaSalah);
   }
 
   try {
@@ -262,11 +295,11 @@ export async function changePasswordAction(formData: FormData): Promise<AdminAct
     if (fresh) await createCustomerSession(fresh);
   } catch (error) {
     console.error("[akun] gagal ganti password", error);
-    return fail("Could not change your password. Please try again.");
+    return fail(k.kesalahan.gantiPasswordGagal);
   }
 
   refreshAccount();
-  return ok("Password changed. Other devices have been signed out automatically.");
+  return ok(k.kesalahan.passwordBerhasil);
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +309,7 @@ export async function changePasswordAction(formData: FormData): Promise<AdminAct
 const catatanSchema = z
   .string()
   .trim()
-  .max(300, { error: "Note can be at most 300 characters." })
+  .max(300, { error: "@catatanPanjang" })
   .optional()
   .transform((value) => (value ? value : null));
 
@@ -285,15 +318,13 @@ const catatanSchema = z
  * tapi server action tetap bisa dipanggil langsung, jadi setiap aksi ikut
  * diperiksa di sini.
  */
-function checkoutMati(): AdminActionState | null {
-  return checkoutEnabled()
-    ? null
-    : fail("Online checkout isn't available right now. Please message us on WhatsApp to order.");
+function checkoutMati(k: Kamus): AdminActionState | null {
+  return checkoutEnabled() ? null : fail(k.kesalahan.checkoutMati);
 }
 
 const createInvoiceSchema = z.object({
-  sku: z.string({ error: "Please choose a plan." }).trim().min(1, { error: "Please choose a plan." }),
-  metode: z.string({ error: "Please choose a payment method." }).trim().min(1, { error: "Please choose a payment method." }),
+  sku: z.string({ error: "@pilihPaket" }).trim().min(1, { error: "@pilihPaket" }),
+  metode: z.string({ error: "@pilihMetode" }).trim().min(1, { error: "@pilihMetode" }),
   extend_order_id: z
     .string()
     .trim()
@@ -304,9 +335,9 @@ const createInvoiceSchema = z.object({
 });
 
 const invoiceNoSchema = z
-  .string({ error: "Invoice number is required." })
+  .string({ error: "@nomorInvoiceWajib" })
   .trim()
-  .max(40, { error: "Invalid invoice number." });
+  .max(40, { error: "@nomorInvoiceSalah" });
 
 /** Baca invoice milik customer yang sedang masuk, atau null. */
 async function invoiceMilikSaya(invoiceNo: string, customerId: string) {
@@ -314,30 +345,31 @@ async function invoiceMilikSaya(invoiceNo: string, customerId: string) {
 }
 
 export async function createInvoiceAction(formData: FormData): Promise<AdminActionState> {
-  const mati = checkoutMati();
+  const k = kamusForm(formData);
+  const mati = checkoutMati(k);
   if (mati) return mati;
 
   const customer = await getCustomer();
-  if (!customer) return fail("Your session has expired. Please log in again.");
+  if (!customer) return fail(k.kesalahan.sesiHabis);
 
   const ip = await clientIp();
-  if (!(await hitRateLimit("invoice", ip))) return fail(RATE_LIMIT_MESSAGE);
-  if (!(await hitCustomRateLimit(`invoice:${customer.id}`, 5, 3600))) return fail(RATE_LIMIT_MESSAGE);
+  if (!(await hitRateLimit("invoice", ip))) return fail(k.kesalahan.terlaluSering);
+  if (!(await hitCustomRateLimit(`invoice:${customer.id}`, 5, 3600))) return fail(k.kesalahan.terlaluSering);
 
   const parsed = createInvoiceSchema.safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   // Harga TIDAK diambil dari form — hanya SKU-nya yang dipercaya.
   const paket = paketUntukInvoice(parsed.data.sku);
-  if (!paket) return fail("That plan is no longer available. Please pick another one.");
+  if (!paket) return fail(k.kesalahan.paketHilang);
 
   // Metode yang tidak terkonfigurasi tidak bisa dipakai sama sekali. Dua
   // keluarga metode: manual (qris/bca/bri) dan gateway (tripay:<CHANNEL>).
   const channelTripay = channelDariMetode(parsed.data.metode);
   if (channelTripay) {
-    if (!tripayAktif()) return fail("Automatic payment is not available right now.");
+    if (!tripayAktif()) return fail(k.kesalahan.otomatisMati);
   } else if (!findMetode(parsed.data.metode)) {
-    return fail("That payment method is not available.");
+    return fail(k.kesalahan.metodeTidakTersedia);
   }
 
   // Lokasi wajib untuk pembelian baru. Perpanjangan tidak: pesanannya sudah
@@ -365,18 +397,16 @@ export async function createInvoiceAction(formData: FormData): Promise<AdminActi
   } catch (error) {
     if (error instanceof DbError) {
       if (error.code === "TOO_MANY_INVOICES") {
-        return fail(
-          `You already have ${MAKS_INVOICE_AKTIF} unpaid invoices. Please pay or cancel one of them first.`,
-        );
+        return fail(isiVar(k.kesalahan.terlaluBanyakInvoice, { maks: MAKS_INVOICE_AKTIF }));
       }
-      if (error.code === "ORDER_NOT_FOUND") return fail("That order was not found in your account.");
-      if (error.code === "DUPLICATE") return fail("You already have an open renewal invoice for that order.");
+      if (error.code === "ORDER_NOT_FOUND") return fail(k.kesalahan.pesananTidakDitemukan);
+      if (error.code === "DUPLICATE") return fail(k.kesalahan.perpanjanganSudahAda);
       if (error.code === "AMOUNT_COLLISION") {
-        return fail("Too many invoices are open right now. Please try again in a few minutes.");
+        return fail(k.kesalahan.nominalBentrok);
       }
     }
     console.error("[akun] gagal membuat invoice", error);
-    return fail("Could not create the invoice. Please try again in a moment.");
+    return fail(k.kesalahan.invoiceGagal);
   }
 
   // Webhook tidak boleh menahan customer: dikirim setelah respons terkirim.
@@ -404,20 +434,21 @@ export async function createInvoiceAction(formData: FormData): Promise<AdminActi
  * tersimpan dipakai lagi (lihat mulaiPembayaranTripay).
  */
 export async function mulaiPembayaranAction(formData: FormData): Promise<AdminActionState> {
-  const mati = checkoutMati();
+  const k = kamusForm(formData);
+  const mati = checkoutMati(k);
   if (mati) return mati;
 
   const customer = await getCustomer();
-  if (!customer) return fail("Your session has expired. Please log in again.");
+  if (!customer) return fail(k.kesalahan.sesiHabis);
 
   const ip = await clientIp();
-  if (!(await hitRateLimit("invoicePaid", ip))) return fail(RATE_LIMIT_MESSAGE);
+  if (!(await hitRateLimit("invoicePaid", ip))) return fail(k.kesalahan.terlaluSering);
 
   const parsed = z.object({ invoice_no: invoiceNoSchema }).safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   const invoice = await invoiceMilikSaya(parsed.data.invoice_no, customer.id);
-  if (!invoice) return fail("Invoice not found.");
+  if (!invoice) return fail(k.kesalahan.invoiceTidakDitemukan);
 
   const bayar = await mulaiPembayaranTripay(invoice, customer);
   if (!bayar.ok) return fail(bayar.pesan);
@@ -426,24 +457,25 @@ export async function mulaiPembayaranAction(formData: FormData): Promise<AdminAc
 }
 
 export async function markInvoicePaidAction(formData: FormData): Promise<AdminActionState> {
-  const mati = checkoutMati();
+  const k = kamusForm(formData);
+  const mati = checkoutMati(k);
   if (mati) return mati;
 
   const customer = await getCustomer();
-  if (!customer) return fail("Your session has expired. Please log in again.");
+  if (!customer) return fail(k.kesalahan.sesiHabis);
 
   const ip = await clientIp();
-  if (!(await hitRateLimit("invoicePaid", ip))) return fail(RATE_LIMIT_MESSAGE);
+  if (!(await hitRateLimit("invoicePaid", ip))) return fail(k.kesalahan.terlaluSering);
 
   const parsed = z
     .object({ invoice_no: invoiceNoSchema, catatan: catatanSchema })
     .safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   const invoice = await invoiceMilikSaya(parsed.data.invoice_no, customer.id);
-  if (!invoice) return fail("Invoice not found.");
+  if (!invoice) return fail(k.kesalahan.invoiceTidakDitemukan);
   if (invoice.status === "kedaluwarsa") {
-    return fail("This invoice has expired. Please create a new one, or message us on WhatsApp if you already paid.");
+    return fail(k.kesalahan.invoiceKedaluwarsa);
   }
 
   try {
@@ -452,41 +484,42 @@ export async function markInvoicePaidAction(formData: FormData): Promise<AdminAc
     if (berubah) after(() => kabariDiscord("invoice_dibayar", { ...invoice, status: "menunggu_verifikasi" }, customer));
   } catch (error) {
     if (error instanceof DbError && error.code === "INVOICE_STATUS_INVALID") {
-      return fail("This invoice can no longer be updated. Please refresh the page.");
+      return fail(k.kesalahan.invoiceTidakBisaDiubah);
     }
     console.error("[akun] gagal menandai invoice dibayar", error);
-    return fail("Could not record your confirmation. Please try again in a moment.");
+    return fail(k.kesalahan.konfirmasiGagal);
   }
 
   refreshAccount();
   revalidatePath(`/account/invoice/${invoice.invoice_no}`);
-  return ok("Thanks — we've received your confirmation and will check the payment shortly.");
+  return ok(k.kesalahan.konfirmasiDiterima);
 }
 
 export async function cancelInvoiceAction(formData: FormData): Promise<AdminActionState> {
-  const mati = checkoutMati();
+  const k = kamusForm(formData);
+  const mati = checkoutMati(k);
   if (mati) return mati;
 
   const customer = await getCustomer();
-  if (!customer) return fail("Your session has expired. Please log in again.");
+  if (!customer) return fail(k.kesalahan.sesiHabis);
 
   const parsed = z.object({ invoice_no: invoiceNoSchema }).safeParse(formObject(formData));
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   const invoice = await invoiceMilikSaya(parsed.data.invoice_no, customer.id);
-  if (!invoice) return fail("Invoice not found.");
+  if (!invoice) return fail(k.kesalahan.invoiceTidakDitemukan);
 
   try {
     await db().cancelInvoice(invoice.id, customer.id);
   } catch (error) {
     if (error instanceof DbError && error.code === "INVOICE_STATUS_INVALID") {
-      return fail("This invoice can no longer be canceled. Please refresh the page.");
+      return fail(k.kesalahan.invoiceTidakBisaDibatalkan);
     }
     console.error("[akun] gagal membatalkan invoice", error);
-    return fail("Could not cancel the invoice. Please try again in a moment.");
+    return fail(k.kesalahan.batalGagal);
   }
 
   refreshAccount();
   revalidatePath(`/account/invoice/${invoice.invoice_no}`);
-  return ok("Invoice canceled.");
+  return ok(k.kesalahan.invoiceDibatalkan);
 }
