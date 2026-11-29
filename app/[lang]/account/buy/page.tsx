@@ -24,11 +24,13 @@ import {
   usdPerIp,
 } from "@/lib/pricing";
 import { listPerpanjang, sapuInvoiceKedaluwarsa } from "@/lib/services/invoice";
+import { stokUntuk, type StokKatalog } from "@/lib/services/stok";
+import { daftarChannel, metodeTripay } from "@/lib/tripay";
 
 export const dynamic = "force-dynamic";
 
 
-function barisPaket(k: Kamus): PaketRow[] {
+function barisPaket(k: Kamus, stok: StokKatalog): PaketRow[] {
   return [
   ...SEMUA_PAKET.map((paket) => ({
     sku: paket.sku,
@@ -43,6 +45,8 @@ function barisPaket(k: Kamus): PaketRow[] {
     perIpLabel: `${usdPerIp(paket)} / IP`,
     durasiLabel: labelDurasi(MASA_AKTIF_HARI),
     populer: Boolean(paket.populer),
+    hargaRp: paket.hargaRp,
+    habis: !stok.tersedia.has(paket.sku),
   })),
   ...PAKET_ROTATING.map((paket) => ({
     sku: paket.sku,
@@ -58,6 +62,10 @@ function barisPaket(k: Kamus): PaketRow[] {
     perIpLabel: `${usdPerHari(paket)} / ${k.harga.kolom.perHari.toLowerCase()}`,
     durasiLabel: labelDurasi(paket.hari),
     populer: Boolean(paket.populer),
+    hargaRp: paket.hargaRp,
+    // Pool rotating tidak mengklaim akun, jadi "stok"-nya cuma soal apakah
+    // ada akun yang menyumbang ke pool sama sekali.
+    habis: !stok.rotatingSiap,
   })),
   ];
 }
@@ -82,9 +90,14 @@ export default async function BeliPage({ searchParams }: { searchParams: Promise
   // Tidak ada cron: invoice lewat tempo disapu sambil lalu, maksimal sekali semenit.
   await sapuInvoiceKedaluwarsa();
 
-  const [perpanjang, invoices] = await Promise.all([
+  // Daftar channel Tripay diambil barengan, dan tidak pernah menggagalkan
+  // halaman: kalau gateway bermasalah, pilihan otomatisnya saja yang hilang
+  // dan checkout manual tetap berjalan seperti biasa.
+  const [perpanjang, invoices, stok, channel] = await Promise.all([
     listPerpanjang(customer.id),
     db().listInvoicesByCustomer(customer.id),
+    stokUntuk([...SEMUA_PAKET.map((p) => p.sku), ...PAKET_ROTATING.map((p) => p.sku)]),
+    daftarChannel(),
   ]);
 
   const aktif = invoices.filter((invoice) => INVOICE_AKTIF.includes(invoice.status));
@@ -131,8 +144,27 @@ export default async function BeliPage({ searchParams }: { searchParams: Promise
       )}
 
       <BuyCatalog
-        paket={barisPaket(k)}
-        metode={metodeBayar().map((m) => ({ kode: m.kode, nama: m.nama }))}
+        paket={barisPaket(k, stok)}
+        metode={[
+          ...channel.map((c) => ({
+            kode: metodeTripay(c.kode),
+            nama: c.nama,
+            gateway: true,
+            biayaFlat: c.biayaFlat,
+            biayaPersen: c.biayaPersen,
+            minimal: c.minimal,
+            maksimal: c.maksimal,
+          })),
+          ...metodeBayar().map((m) => ({
+            kode: m.kode,
+            nama: m.nama,
+            gateway: false,
+            biayaFlat: 0,
+            biayaPersen: 0,
+            minimal: 0,
+            maksimal: 0,
+          })),
+        ]}
         perpanjang={perpanjang.map((item) => ({
           orderId: item.orderId,
           orderNo: item.orderNo,

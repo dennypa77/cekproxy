@@ -27,6 +27,10 @@ export interface PaketRow {
   /** Masa aktif, mis. "30 days". */
   durasiLabel: string;
   populer: boolean;
+  /** Nominal rupiah, untuk menghitung biaya channel gateway. */
+  hargaRp: number;
+  /** Tidak ada akun yang bisa melayani paket ini sekarang. */
+  habis: boolean;
 }
 
 /** Paket statis dan rotating tidak bisa saling menggantikan saat perpanjang. */
@@ -37,6 +41,32 @@ function sejenis(a: PaketRow, b: PaketRow): boolean {
 export interface MetodeRow {
   kode: string;
   nama: string;
+  /**
+   * Dibayar lewat payment gateway, bukan transfer manual.
+   *
+   * Biayanya dikirim sebagai flat + persen, bukan satu angka jadi: paket
+   * yang dipilih bisa berganti di layar yang sama, dan totalnya harus ikut
+   * berubah saat itu juga.
+   */
+  gateway: boolean;
+  biayaFlat: number;
+  biayaPersen: number;
+  /** Batas nominal channel; 0 = tanpa batas. */
+  minimal: number;
+  maksimal: number;
+}
+
+function biayaUntuk(m: MetodeRow, nominal: number): number {
+  return m.gateway ? Math.ceil(m.biayaFlat + (nominal * m.biayaPersen) / 100) : 0;
+}
+
+function menerima(m: MetodeRow, nominal: number): boolean {
+  if (!m.gateway) return true;
+  return (m.minimal === 0 || nominal >= m.minimal) && (m.maksimal === 0 || nominal <= m.maksimal);
+}
+
+function rupiahSingkat(nilai: number): string {
+  return `Rp${new Intl.NumberFormat("id-ID").format(nilai)}`;
 }
 
 export interface PerpanjangItem {
@@ -149,7 +179,7 @@ export function BuyCatalog({
                       {rows
                         .filter((p) => p.grupLabel === label)
                         .map((p) => (
-                          <tr key={p.sku} className="transition-colors hover:bg-brand-softer">
+                          <tr key={p.sku} className={cn("transition-colors hover:bg-brand-softer", p.habis && "opacity-50")}>
                             <td className="py-3 pr-3">
                               <span className="font-display text-base font-extrabold text-ink">{p.ip} IP</span>
                               {p.populer && (
@@ -167,9 +197,13 @@ export function BuyCatalog({
                               ≈{p.perIpLabel} / IP
                             </td>
                             <td className="py-3 text-right">
-                              <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
-                                {k.katalog.beli}
-                              </Button>
+                              {p.habis ? (
+                                <Badge tone="gray">{k.katalog.stokHabis}</Badge>
+                              ) : (
+                                <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
+                                  {k.katalog.beli}
+                                </Button>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -208,7 +242,7 @@ export function BuyCatalog({
                     </thead>
                     <tbody className="divide-y divide-line">
                       {rows.map((p) => (
-                        <tr key={p.sku} className="transition-colors hover:bg-brand-softer">
+                        <tr key={p.sku} className={cn("transition-colors hover:bg-brand-softer", p.habis && "opacity-50")}>
                           <td className="py-3 pr-3">
                             <span className="font-display text-base font-extrabold text-ink">{p.durasiLabel}</span>
                             {p.populer && (
@@ -225,9 +259,13 @@ export function BuyCatalog({
                             {p.perIpLabel}
                           </td>
                           <td className="py-3 text-right">
-                            <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
-                              {k.katalog.beli}
-                            </Button>
+                            {p.habis ? (
+                              <Badge tone="gray">{k.katalog.stokHabis}</Badge>
+                            ) : (
+                              <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
+                                {k.katalog.beli}
+                              </Button>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -474,6 +512,23 @@ function FormInvoice({
   const [metodePilihan, setMetodePilihan] = useState(metode[0]?.kode ?? "");
   const [lokasi, setLokasi] = useState("");
 
+  // Channel gateway punya batas nominal sendiri, dan paketnya bisa diganti
+  // tanpa menutup dialog — jadi daftar metodenya dihitung ulang tiap kali.
+  const metodeTersedia = metode.filter((m) => menerima(m, terpilih.hargaRp));
+  // Pilihan yang jadi tidak sah setelah ganti paket tidak boleh ikut terkirim:
+  // yang dipakai selalu pilihan yang masih ada di daftar, bukan state mentah.
+  const metodeAktif = metodeTersedia.some((m) => m.kode === metodePilihan)
+    ? metodePilihan
+    : (metodeTersedia[0]?.kode ?? "");
+  const terpilihMetode = metodeTersedia.find((m) => m.kode === metodeAktif);
+  const lewatGateway = Boolean(terpilihMetode?.gateway);
+  const biayaTerpilih = terpilihMetode ? biayaUntuk(terpilihMetode, terpilih.hargaRp) : 0;
+
+  const grupMetode = [
+    { judul: k.katalog.grupOtomatis, isi: metodeTersedia.filter((m) => m.gateway) },
+    { judul: k.katalog.grupManual, isi: metodeTersedia.filter((m) => !m.gateway) },
+  ].filter((grup) => grup.isi.length > 0);
+
   // Perpanjangan tidak perlu lokasi: pesanannya sudah ada beserta negaranya.
   const perluLokasi = !pilihan.extendOrderId;
   const totalIp = terpilih.rotating ? 0 : terpilih.ip;
@@ -537,39 +592,66 @@ function FormInvoice({
 
       <fieldset>
         <legend className={labelClass}>{k.katalog.metodeBayar}</legend>
-        <div className="grid gap-2">
-          {metode.map((m) => (
-            <label
-              key={m.kode}
-              className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-sm font-semibold transition-colors",
-                metodePilihan === m.kode
-                  ? "border-brand bg-brand-softer text-ink"
-                  : "border-line bg-surface-2 text-muted hover:border-ink/40",
-              )}
-            >
-              <input
-                type="radio"
-                name="metode"
-                value={m.kode}
-                checked={metodePilihan === m.kode}
-                onChange={() => setMetodePilihan(m.kode)}
-                className="sr-only"
-              />
-              <span
-                className={cn(
-                  "flex size-5 shrink-0 items-center justify-center rounded-full border-2",
-                  metodePilihan === m.kode ? "border-brand bg-brand text-[#06101c]" : "border-line",
-                )}
-                aria-hidden="true"
-              >
-                {metodePilihan === m.kode && <CheckIcon className="size-3" strokeWidth={4} />}
-              </span>
-              {m.nama}
-            </label>
+        <div className="grid gap-3">
+          {grupMetode.map((grup) => (
+            <div key={grup.judul} className="grid gap-2">
+              <p className="text-xs font-bold tracking-wider text-muted uppercase">{grup.judul}</p>
+              {grup.isi.map((m) => {
+                const dipilih = metodeAktif === m.kode;
+                const biaya = biayaUntuk(m, terpilih.hargaRp);
+                return (
+                  <label
+                    key={m.kode}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-sm font-semibold transition-colors",
+                      dipilih
+                        ? "border-brand bg-brand-softer text-ink"
+                        : "border-line bg-surface-2 text-muted hover:border-ink/40",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="metode"
+                      value={m.kode}
+                      checked={dipilih}
+                      onChange={() => setMetodePilihan(m.kode)}
+                      className="sr-only"
+                    />
+                    <span
+                      className={cn(
+                        "flex size-5 shrink-0 items-center justify-center rounded-full border-2",
+                        dipilih ? "border-brand bg-brand text-[#06101c]" : "border-line",
+                      )}
+                      aria-hidden="true"
+                    >
+                      {dipilih && <CheckIcon className="size-3" strokeWidth={4} />}
+                    </span>
+                    <span className="min-w-0 flex-1">{m.nama}</span>
+                    {biaya > 0 && (
+                      <span className="shrink-0 text-xs font-normal text-muted">+{rupiahSingkat(biaya)}</span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
           ))}
         </div>
       </fieldset>
+
+      {/* Total hanya ditampilkan kalau memang berbeda dari harga paket —
+          kalau tidak, angka kedua yang nilainya sama justru membingungkan. */}
+      {biayaTerpilih > 0 && (
+        <div className="rounded-2xl border-2 border-brand/50 bg-brand-softer px-4 py-3 text-sm">
+          <div className="flex items-baseline justify-between text-muted">
+            <span>{k.katalog.biayaLayanan}</span>
+            <span className="font-mono">+{rupiahSingkat(biayaTerpilih)}</span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between font-bold text-ink">
+            <span>{k.katalog.totalBayar}</span>
+            <span className="font-mono">{rupiahSingkat(terpilih.hargaRp + biayaTerpilih)}</span>
+          </div>
+        </div>
+      )}
 
       <div>
         <label className={labelClass} htmlFor="catatan">
@@ -585,8 +667,18 @@ function FormInvoice({
       </div>
 
       <p className="text-xs text-muted">
-        {k.katalog.infoNominal}
+        {lewatGateway ? k.katalog.otomatisCatatan : k.katalog.manualCatatan}
       </p>
+
+      {/* Jujur sejak awal: lokasi pilihan sendiri memang tidak bisa instan,
+          dan customer berhak tahu itu sebelum membayar, bukan sesudah. */}
+      {lewatGateway && perluLokasi && lokasi !== LOKASI_ACAK && lokasi.length > 0 && (
+        <p className="rounded-2xl border-2 border-line bg-surface-2 p-3 text-xs text-muted">
+          {k.katalog.lokasiKhususCatatan}
+        </p>
+      )}
+
+      {!lewatGateway && <p className="text-xs text-muted">{k.katalog.infoNominal}</p>}
 
       <div className="flex gap-2">
         <Button type="submit" loading={pending} disabled={!lokasiSah} className="flex-1">

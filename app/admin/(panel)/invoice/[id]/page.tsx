@@ -62,6 +62,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       </span>,
     ],
     ["Method", METODE_LABEL[invoice.metode as MetodeBayar] ?? invoice.metode],
+    // Dibayar lewat gateway berarti uangnya sudah pasti masuk — beda sekali
+    // dari "customer said paid", yang cuma pengakuan dan masih perlu dicek.
+    ...(invoice.tripay_paid_at
+      ? ([
+          ["Gateway confirmed", formatDateTime(invoice.tripay_paid_at)],
+          ["Gateway reference", <span key="ref" className="font-mono text-xs">{invoice.tripay_reference}</span>],
+        ] as [string, ReactNode][])
+      : []),
     ["Created", formatDateTime(invoice.created_at)],
     ["Payment window ends", formatDateTime(invoice.expires_at)],
     ["Customer said paid", invoice.paid_claimed_at ? formatDateTime(invoice.paid_claimed_at) : "—"],
@@ -78,6 +86,17 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         </div>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>
+
+      {/* Uang sudah masuk tapi pesanannya belum jadi: satu-satunya keadaan
+          di halaman ini yang benar-benar mendesak, jadi ditonjolkan. */}
+      {invoice.tripay_paid_at && invoice.status !== 'disetujui' && (
+        <div className="rounded-lg border-2 border-warn bg-warn-soft p-4">
+          <p className="font-bold text-ink">Paid through the gateway — order not created yet</p>
+          <p className="mt-1 text-sm text-ink">
+            The money is in. Approve below to create the order; the customer is already waiting.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>

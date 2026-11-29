@@ -77,3 +77,52 @@ export function getDiscordMentionId(): string | null {
   const value = process.env.DISCORD_MENTION_ID?.trim();
   return value && /^\d{17,20}$/.test(value) ? value : null;
 }
+
+// ---------------------------------------------------------------------------
+// Tripay — payment gateway (pembayaran otomatis)
+// ---------------------------------------------------------------------------
+
+export interface TripayConfig {
+  apiKey: string;
+  privateKey: string;
+  merchantCode: string;
+  /** true = sandbox Tripay (uang tidak benar-benar berpindah). */
+  sandbox: boolean;
+}
+
+/**
+ * Konfigurasi Tripay, atau null kalau belum lengkap.
+ *
+ * Null mematikan gateway secara total: channel tidak diambil, metode
+ * 'tripay:*' ditolak validasi, dan route callback mengembalikan 404 —
+ * jadi checkout kembali sepenuhnya manual tanpa perlu flag terpisah.
+ *
+ * Ketiganya wajib: API key tanpa private key berarti signature callback
+ * tidak bisa diverifikasi, dan menerima callback yang tidak diverifikasi
+ * sama saja membiarkan siapa pun menandai invoice lunas.
+ */
+export function getTripayConfig(): TripayConfig | null {
+  const apiKey = process.env.TRIPAY_API_KEY?.trim();
+  const privateKey = process.env.TRIPAY_PRIVATE_KEY?.trim();
+  const merchantCode = process.env.TRIPAY_MERCHANT_CODE?.trim();
+  if (!apiKey || !privateKey || !merchantCode) return null;
+
+  return {
+    apiKey,
+    privateKey,
+    merchantCode,
+    sandbox: process.env.TRIPAY_MODE?.trim().toLowerCase() !== "production",
+  };
+}
+
+/**
+ * Pemenuhan pesanan otomatis setelah pembayaran gateway terkonfirmasi.
+ *
+ * Mati secara bawaan. Selama mati, pembayaran Tripay tetap tercatat lunas
+ * dan memicu notifikasi, tapi pesanannya tetap dibuat pemilik lewat panel
+ * admin — berguna untuk beberapa transaksi pertama, supaya hasil pencocokan
+ * akun bisa diperiksa dulu sebelum dilepas berjalan sendiri.
+ */
+export function autoFulfilEnabled(): boolean {
+  return process.env.AUTO_FULFIL_ENABLED?.trim().toLowerCase() === "true";
+}

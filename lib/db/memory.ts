@@ -75,11 +75,31 @@ function seed(): MemoryState {
         catatan: 'Data contoh mode test: akun kosong untuk mencoba "Tambah pesanan"',
         created_at: created,
         proxy_type: "dedicated",
-        proxy_subtype: "isp",
-        proxy_count: 25,
-        bandwidth_limit_gb: 50,
+        proxy_subtype: "default",
+        // Spesifikasinya sengaja besar supaya katalog mode test punya stok.
+        // Dengan akun kecil, SETIAP paket tampil "stok habis" dan halaman
+        // beli jadi kosong — benar secara aturan, tapi tidak menggambarkan
+        // toko yang sedang berjualan.
+        proxy_count: 1000,
+        bandwidth_limit_gb: 1000,
         plan_synced_at: created,
         rotating_enabled: true,
+        rotating_reserve_gb: null,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000004",
+        label: "Akun Demo 4",
+        email: "demo4@example.com",
+        api_key: "mock-key-4",
+        status: "available",
+        catatan: "Data contoh mode test: stok residential",
+        created_at: created,
+        proxy_type: "dedicated",
+        proxy_subtype: "residential",
+        proxy_count: 100,
+        bandwidth_limit_gb: 250,
+        plan_synced_at: created,
+        rotating_enabled: false,
         rotating_reserve_gb: null,
       },
     ],
@@ -497,6 +517,9 @@ export function createMemoryRepo(): Repo {
       const inv = state().invoices.find((i) => i.invoice_no === invoiceNo && i.customer_id === customerId);
       return clone(inv ?? null);
     },
+    async getInvoiceByNo(invoiceNo) {
+      return clone(state().invoices.find((i) => i.invoice_no === invoiceNo) ?? null);
+    },
     async listInvoicesByCustomer(customerId) {
       return clone(state().invoices.filter((i) => i.customer_id === customerId).sort(byCreatedDesc));
     },
@@ -556,6 +579,9 @@ export function createMemoryRepo(): Repo {
         catatan_customer: input.catatan,
         catatan_admin: null,
         alasan_tolak: null,
+        tripay_reference: null,
+        tripay_checkout_url: null,
+        tripay_paid_at: null,
       };
       s.invoices.push(invoice);
       return clone(invoice);
@@ -569,6 +595,30 @@ export function createMemoryRepo(): Repo {
       invoice.paid_claimed_at = new Date().toISOString();
       if (catatan?.trim()) invoice.catatan_customer = catatan.trim();
       return true;
+    },
+    async setInvoiceTripay(invoiceId, reference, checkoutUrl) {
+      const invoice = state().invoices.find((i) => i.id === invoiceId);
+      if (!invoice || invoice.status !== "menunggu_bayar" || invoice.tripay_reference) return false;
+      invoice.tripay_reference = reference;
+      invoice.tripay_checkout_url = checkoutUrl;
+      return true;
+    },
+    async markInvoicePaidTripay(reference, merchantRef) {
+      const invoice = state().invoices.find((i) => i.invoice_no === merchantRef);
+      if (!invoice) throw new DbError("INVOICE_NOT_FOUND", "INVOICE_NOT_FOUND");
+      if (invoice.tripay_reference && invoice.tripay_reference !== reference) {
+        throw new DbError("INVOICE_STATUS_INVALID", "INVOICE_STATUS_INVALID");
+      }
+      if (invoice.status === "disetujui") return clone(invoice);
+      if (invoice.status === "ditolak" || invoice.status === "dibatalkan") {
+        throw new DbError("INVOICE_STATUS_INVALID", "INVOICE_STATUS_INVALID");
+      }
+      const sekarang = new Date().toISOString();
+      invoice.status = "menunggu_verifikasi";
+      invoice.tripay_reference = reference;
+      invoice.tripay_paid_at ??= sekarang;
+      invoice.paid_claimed_at ??= sekarang;
+      return clone(invoice);
     },
     async cancelInvoice(invoiceId, customerId) {
       const invoice = state().invoices.find((i) => i.id === invoiceId && i.customer_id === customerId);

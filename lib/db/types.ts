@@ -270,6 +270,11 @@ export interface Invoice {
   /** Catatan internal admin; tidak pernah ditampilkan ke customer. */
   catatan_admin: string | null;
   alasan_tolak: string | null;
+  /** Nomor referensi Tripay. Null = invoice jalur manual. */
+  tripay_reference: string | null;
+  tripay_checkout_url: string | null;
+  /** Saat gateway memastikan uang masuk — beda dari paid_claimed_at. */
+  tripay_paid_at: string | null;
 }
 
 export interface NewInvoiceInput {
@@ -338,10 +343,29 @@ export interface Repo {
   listInvoices(): Promise<Invoice[]>;
   getInvoice(id: string): Promise<Invoice | null>;
   getInvoiceByNoForCustomer(invoiceNo: string, customerId: string): Promise<Invoice | null>;
+  /**
+   * Baca invoice lewat nomornya tanpa filter customer.
+   *
+   * HANYA untuk callback payment gateway, yang datang dari server Tripay
+   * dan tidak membawa sesi siapa pun. Jalur yang dipicu browser WAJIB
+   * memakai getInvoiceByNoForCustomer supaya nomor invoice orang lain tidak
+   * bisa ditebak-tebak.
+   */
+  getInvoiceByNo(invoiceNo: string): Promise<Invoice | null>;
   listInvoicesByCustomer(customerId: string): Promise<Invoice[]>;
   createInvoice(input: NewInvoiceInput): Promise<Invoice>;
   /** true = baru berubah jadi menunggu verifikasi, false = sudah pernah ditandai. */
   markInvoicePaid(invoiceId: string, customerId: string, catatan: string | null): Promise<boolean>;
+  /** Simpan hasil pembuatan transaksi gateway. false = invoice sudah tidak menunggu bayar. */
+  setInvoiceTripay(invoiceId: string, reference: string, checkoutUrl: string): Promise<boolean>;
+  /**
+   * Callback gateway: catat bahwa uangnya benar-benar masuk.
+   *
+   * Beda dari markInvoicePaid, yang cuma pengakuan customer. Idempoten:
+   * callback kedua untuk invoice yang sudah disetujui mengembalikan
+   * invoice apa adanya tanpa mengubah apa pun.
+   */
+  markInvoicePaidTripay(reference: string, merchantRef: string): Promise<Invoice>;
   cancelInvoice(invoiceId: string, customerId: string): Promise<void>;
   /** Klaim akun + buat/perpanjang pesanan + tandai invoice lunas (satu transaksi). */
   approveInvoice(

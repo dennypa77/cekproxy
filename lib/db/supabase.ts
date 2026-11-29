@@ -217,6 +217,10 @@ export function createSupabaseRepo(url: string, serviceRoleKey: string): Repo {
         .maybeSingle();
       return check(res) as Invoice | null;
     },
+    async getInvoiceByNo(invoiceNo) {
+      const res = await sb.from("invoices").select("*").eq("invoice_no", invoiceNo).maybeSingle();
+      return check(res) as Invoice | null;
+    },
     async listInvoicesByCustomer(customerId) {
       const res = await sb
         .from("invoices")
@@ -256,6 +260,20 @@ export function createSupabaseRepo(url: string, serviceRoleKey: string): Repo {
         p_catatan: catatan,
       });
       return check(res) === true;
+    },
+    async setInvoiceTripay(invoiceId, reference, checkoutUrl) {
+      const res = await sb.rpc("set_invoice_tripay", {
+        p_invoice_id: invoiceId,
+        p_reference: reference,
+        p_checkout_url: checkoutUrl,
+      });
+      return check(res) === true;
+    },
+    async markInvoicePaidTripay(reference, merchantRef) {
+      const res = await sb
+        .rpc("mark_invoice_paid_tripay", { p_reference: reference, p_merchant_ref: merchantRef })
+        .single();
+      return check(res) as Invoice;
     },
     async cancelInvoice(invoiceId, customerId) {
       check(await sb.rpc("cancel_invoice", { p_invoice_id: invoiceId, p_customer_id: customerId }));

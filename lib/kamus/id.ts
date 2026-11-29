@@ -367,6 +367,20 @@ export const id = {
     sudahTransfer: "Saya sudah transfer",
     sudahTransferBantuan: "Tekan ini hanya setelah transfer benar-benar berhasil. Kami langsung mendapat kabarnya.",
     batalkan: "Batalkan invoice ini",
+    bayarOtomatisJudul: "Bayar lewat",
+    bayarOtomatisAksen: "gateway",
+    bayarOtomatisPetunjuk:
+      "Anda akan diarahkan ke halaman pembayaran yang aman. Pembayaran terkonfirmasi otomatis, tanpa perlu lapor ke kami.",
+    bayarSekarang: "Bayar sekarang",
+    bayarSekarangBantuan:
+      "Tab pembayaran tertutup? Tekan tombol ini untuk membukanya lagi — tagihannya tetap yang sama.",
+    langkahOtomatis: [
+      { judul: "Pembayaran terkonfirmasi", detail: "diterima lewat payment gateway" },
+      { judul: "Pesanan disiapkan", detail: "otomatis untuk lokasi Acak" },
+      { judul: "Proxy aktif", detail: "muncul di halaman akun Anda" },
+    ],
+    catatanOtomatis:
+      "Pembayaran Anda sudah kami terima. Kalau pesanannya butuh lokasi negara tertentu, kami siapkan manual dan biasanya selesai dalam 0–2 jam.",
     langkahJudul: "Selanjutnya",
     langkahAksen: "apa",
     langkah: [
@@ -411,6 +425,18 @@ export const id = {
     perpanjangCatatan: "Memperpanjang pesanan {no} — kami tambahkan {durasi} dari tanggal berakhirnya sekarang.",
     rotatingRingkasPaket: " · pool bersama, satu kunci API",
     paketSuffix: "",
+    stokHabis: "Stok habis",
+    stokHabisBantuan: "Paket ini sedang tidak ada stoknya. Pilih paket lain, atau hubungi kami lewat WhatsApp.",
+    grupOtomatis: "Bayar otomatis",
+    grupManual: "Transfer manual",
+    biayaLayanan: "Biaya layanan",
+    totalBayar: "Total bayar",
+    otomatisCatatan:
+      "Pembayaran langsung terkonfirmasi. Pesanan dengan lokasi Acak aktif otomatis dalam hitungan detik.",
+    manualCatatan:
+      "Kami cek transfer Anda secara manual — proxy biasanya aktif dalam 0–2 jam pada jam kerja.",
+    lokasiKhususCatatan:
+      "Memilih negara tertentu berarti proxy disiapkan manual, jadi tidak aktif seketika walau pembayarannya otomatis.",
     metodeBayar: "Metode pembayaran",
     catatanLabel: "Catatan untuk kami (opsional)",
     catatanPlaceholder: "mis. kota tertentu, atau hal lain yang perlu kami tahu",

@@ -27,6 +27,9 @@ import {
   MAKS_INVOICE_AKTIF,
   paketUntukInvoice,
 } from "@/lib/services/invoice";
+import { stokTersedia } from "@/lib/services/stok";
+import { mulaiPembayaranTripay } from "@/lib/services/pembayaran";
+import { channelDariMetode, tripayAktif } from "@/lib/tripay";
 import { normalizeWaNumber, WA_NUMBER_PATTERN } from "@/lib/wa-number";
 
 // ---------------------------------------------------------------------------
@@ -328,8 +331,22 @@ export async function createInvoiceAction(formData: FormData): Promise<AdminActi
   // Harga TIDAK diambil dari form — hanya SKU-nya yang dipercaya.
   const paket = paketUntukInvoice(parsed.data.sku);
   if (!paket) return fail("That plan is no longer available. Please pick another one.");
-  // Metode yang tidak terkonfigurasi tidak bisa dipakai sama sekali.
-  if (!findMetode(parsed.data.metode)) return fail("That payment method is not available.");
+
+  // Metode yang tidak terkonfigurasi tidak bisa dipakai sama sekali. Dua
+  // keluarga metode: manual (qris/bca/bri) dan gateway (tripay:<CHANNEL>).
+  const channelTripay = channelDariMetode(parsed.data.metode);
+  if (channelTripay) {
+    if (!tripayAktif()) return fail("Automatic payment is not available right now.");
+  } else if (!findMetode(parsed.data.metode)) {
+    return fail("That payment method is not available.");
+  }
+
+  // Jangan pernah menjual yang tidak bisa dikirim. Selama persetujuan masih
+  // manual ini cuma merepotkan, tapi dengan pembayaran gateway artinya uang
+  // masuk tanpa ada yang bisa diserahkan — dan customer sudah terlanjur bayar.
+  if (!(await stokTersedia(parsed.data.sku, Boolean(parsed.data.extend_order_id)))) {
+    return fail("That plan is out of stock right now. Please pick another one or message us on WhatsApp.");
+  }
 
   // Lokasi wajib untuk pembelian baru. Perpanjangan tidak: pesanannya sudah
   // ada beserta negaranya, jadi tidak ada yang perlu dipilih ulang.
@@ -374,7 +391,46 @@ export async function createInvoiceAction(formData: FormData): Promise<AdminActi
   after(() => kabariDiscord("invoice_baru", invoice, customer));
 
   refreshAccount();
+
+  // Jalur gateway: langsung ke halaman bayar Tripay. Kalau gagal dibuka,
+  // customer tetap sampai di halaman invoice — di sana ada tombol untuk
+  // mencoba lagi, jadi invoice-nya tidak terbuang percuma.
+  if (channelTripay) {
+    const bayar = await mulaiPembayaranTripay(invoice, customer);
+    if (bayar.ok) redirect(bayar.url);
+  }
+
   redirect(`/account/invoice/${encodeURIComponent(invoice.invoice_no)}`);
+}
+
+/**
+ * Buka (atau buka lagi) halaman bayar Tripay untuk invoice yang sudah ada.
+ *
+ * Dipakai tombol "Bayar sekarang" di halaman invoice: saat checkout tadi
+ * gagal menghubungi gateway, dan saat customer menutup tab Tripay lalu
+ * ingin kembali. Transaksinya tidak dibuat ulang — reference yang sudah
+ * tersimpan dipakai lagi (lihat mulaiPembayaranTripay).
+ */
+export async function mulaiPembayaranAction(formData: FormData): Promise<AdminActionState> {
+  const mati = checkoutMati();
+  if (mati) return mati;
+
+  const customer = await getCustomer();
+  if (!customer) return fail("Your session has expired. Please log in again.");
+
+  const ip = await clientIp();
+  if (!(await hitRateLimit("invoicePaid", ip))) return fail(RATE_LIMIT_MESSAGE);
+
+  const parsed = z.object({ invoice_no: invoiceNoSchema }).safeParse(formObject(formData));
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+
+  const invoice = await invoiceMilikSaya(parsed.data.invoice_no, customer.id);
+  if (!invoice) return fail("Invoice not found.");
+
+  const bayar = await mulaiPembayaranTripay(invoice, customer);
+  if (!bayar.ok) return fail(bayar.pesan);
+
+  redirect(bayar.url);
 }
 
 export async function markInvoicePaidAction(formData: FormData): Promise<AdminActionState> {

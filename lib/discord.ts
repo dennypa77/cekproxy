@@ -23,18 +23,25 @@ export interface InvoiceRingkas {
   customerWa: string;
 }
 
-export type PeristiwaDiscord = "invoice_baru" | "invoice_dibayar" | "invoice_kedaluwarsa";
+export type PeristiwaDiscord =
+  | "invoice_baru"
+  | "invoice_dibayar"
+  | "invoice_kedaluwarsa"
+  /** Gateway memastikan uangnya masuk — bukan sekadar pengakuan customer. */
+  | "invoice_lunas";
 
 const WARNA: Record<PeristiwaDiscord, number> = {
   invoice_baru: 0x2e95ff,
   invoice_dibayar: 0xffc53d,
   invoice_kedaluwarsa: 0x5b6270,
+  invoice_lunas: 0x2fbf71,
 };
 
 const JUDUL: Record<PeristiwaDiscord, string> = {
   invoice_baru: "New invoice created",
   invoice_dibayar: "Customer marked as PAID",
   invoice_kedaluwarsa: "Invoice expired",
+  invoice_lunas: "PAYMENT CONFIRMED (gateway)",
 };
 
 function rupiah(nilai: number): string {
@@ -82,6 +89,45 @@ export async function notifyInvoice(peristiwa: PeristiwaDiscord, invoice: Invoic
           ...(invoice.catatan_customer
             ? [{ name: "Customer note", value: invoice.catatan_customer.slice(0, 300), inline: false }]
             : []),
+        ],
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  });
+}
+
+/**
+ * Hasil pemenuhan setelah pembayaran gateway terkonfirmasi.
+ *
+ * Dua pesan ini sengaja sangat berbeda nadanya. Yang otomatis cuma catatan
+ * — tidak ada yang perlu dikerjakan, jadi tanpa mention. Yang butuh tangan
+ * selalu mention, karena uang customer sudah masuk dan dia sedang menunggu:
+ * ini satu-satunya pemberitahuan bahwa ada pesanan dibayar yang tertahan.
+ */
+export async function notifyPemenuhan(
+  invoice: InvoiceRingkas,
+  hasil: { otomatis: true; orderNo: string } | { otomatis: false; alasan: string },
+): Promise<void> {
+  const mentionId = getDiscordMentionId();
+  const perluTangan = !hasil.otomatis;
+
+  await kirim({
+    content: perluTangan && mentionId ? `<@${mentionId}> pesanan dibayar menunggu diproses` : undefined,
+    allowed_mentions: mentionId ? { parse: [], users: [mentionId] } : { parse: [] },
+    embeds: [
+      {
+        title: hasil.otomatis
+          ? `${invoice.invoice_no} · Delivered automatically`
+          : `${invoice.invoice_no} · PAID — needs manual fulfilment`,
+        url: `${siteUrl()}/admin/invoice/${invoice.id}`,
+        color: hasil.otomatis ? 0x2fbf71 : 0xff6b35,
+        fields: [
+          { name: "Customer", value: `${invoice.customerNama}\n${invoice.customerWa}`, inline: true },
+          { name: "Plan", value: invoice.paket_nama, inline: true },
+          { name: "Amount", value: `\`${rupiah(invoice.total_rp)}\``, inline: true },
+          hasil.otomatis
+            ? { name: "Order", value: `\`${hasil.orderNo}\``, inline: false }
+            : { name: "Why it stopped", value: hasil.alasan, inline: false },
         ],
         timestamp: new Date().toISOString(),
       },

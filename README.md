@@ -316,14 +316,14 @@ Daftar negaranya ada di `NEGARA_TERSEDIA` ([`lib/locations.ts`](lib/locations.ts
 
 **Alurnya:**
 
-1. Customer memilih paket (atau memperpanjang pesanan yang sudah ada) dan metode bayar: QRIS, BCA, atau BRI.
+1. Customer memilih paket (atau memperpanjang pesanan yang sudah ada) dan metode bayar manual: QRIS, BCA, atau BRI. (Ada juga jalur gateway — lihat [Pembayaran otomatis (Tripay)](#pembayaran-otomatis-tripay).)
 2. Sistem membuat invoice `INV-YYYYMMDD-XXXX` dengan **nominal unik**: harga paket + 3 digit acak (1-999). Nominal itu dijamin unik di antara invoice yang masih berjalan oleh *index* di database, bukan oleh kode aplikasi.
 3. Customer transfer **persis** sampai 3 digit terakhir, lalu menekan **I've sent the payment**. Invoice pindah ke status *menunggu verifikasi* dan Discord dikabari.
 4. Admin mencocokkan nominal itu di mutasi bank, lalu menekan **Payment received - activate** di `/admin/invoice`.
 
 **Yang penting diketahui:**
 
-- **Tidak ada auto-approve.** Tombol di sisi customer hanya mencatat pengakuan; uang tetap dicek manusia. Teks di halaman customer menjanjikan *konfirmasi diterima 1-3 menit* dan *aktif dalam 0-2 jam*, bukan verifikasi otomatis.
+- **Tidak ada auto-approve di jalur manual.** Tombol di sisi customer hanya mencatat pengakuan; uang tetap dicek manusia. Teks di halaman customer menjanjikan *konfirmasi diterima 1-3 menit* dan *aktif dalam 0-2 jam*, bukan verifikasi otomatis. Hanya pembayaran lewat gateway yang bisa dikonfirmasi tanpa manusia, dan itu pun karena yang menyatakannya Tripay, bukan customer.
 - **Harga tidak pernah datang dari form.** Form hanya mengirim SKU paket; harga, jumlah IP, dan bandwidth dibaca ulang dari [`lib/pricing.ts`](lib/pricing.ts) di server.
 - **Persetujuan berjalan dalam satu transaksi** (`approve_invoice`): akun diklaim dari pool, pesanan dibuat sudah menempel ke akun customer, dan invoice ditandai lunas. Kalau akunnya ternyata sudah dipakai admin lain, seluruhnya dibatalkan - tidak ada pesanan yatim.
 - Invoice hangus setelah **24 jam**, maksimal **3 invoice berjalan** per customer. Penyapuan dilakukan sambil lalu saat halaman invoice dibuka (maksimal sekali per menit), jadi tidak perlu cron.
@@ -333,6 +333,70 @@ Daftar negaranya ada di `NEGARA_TERSEDIA` ([`lib/locations.ts`](lib/locations.ts
 **Sebelum fitur ini dipakai di produksi:** jalankan migrasi [`supabase/migrations/0005_invoices.sql`](supabase/migrations/0005_invoices.sql) di Supabase, lalu isi `DISCORD_WEBHOOK_URL` dan `DISCORD_MENTION_ID` di Netlify.
 
 Ganti gambar QRIS dengan menimpa `public/qris.png`, dan nomor rekening lewat env `BANK_BCA` / `BANK_BRI` (format `nomor|atas nama`).
+
+---
+
+## Pembayaran otomatis (Tripay)
+
+> **Bawaannya mati.** Selama `TRIPAY_API_KEY`, `TRIPAY_PRIVATE_KEY`, dan `TRIPAY_MERCHANT_CODE` belum terisi lengkap, tidak ada satu pun permintaan ke Tripay, pilihan **Bayar otomatis** tidak muncul di checkout, dan `/api/tripay/callback` membalas 404. Checkout manual berjalan persis seperti sebelumnya.
+
+Checkout manual dan gateway hidup berdampingan. Customer memilih sendiri di halaman beli:
+
+| | Transfer manual (QRIS/BCA/BRI) | Bayar otomatis (Tripay) |
+| --- | --- | --- |
+| Konfirmasi pembayaran | Anda cocokkan di mutasi bank | Gateway, dalam hitungan detik |
+| Nominal unik 3 digit | Ya — itu cara mencocokkannya | Ada, tapi tidak dipakai untuk mencocokkan |
+| Biaya layanan | Tidak ada | Ditanggung customer, ditampilkan sebelum bayar |
+| Pesanan aktif | 0–2 jam | Otomatis, kalau syaratnya terpenuhi |
+
+### Menyalakannya
+
+1. Jalankan migrasi [`supabase/migrations/0009_tripay.sql`](supabase/migrations/0009_tripay.sql) di Supabase.
+2. Isi `TRIPAY_API_KEY`, `TRIPAY_PRIVATE_KEY`, `TRIPAY_MERCHANT_CODE` di Netlify. Mulai dengan `TRIPAY_MODE=sandbox`.
+3. Daftarkan URL callback di dashboard Tripay: `https://dmproxy.xyz/api/tripay/callback`
+4. Deploy ulang, lalu uji beli satu paket termurah.
+5. Setelah yakin, ganti `TRIPAY_MODE=production`.
+
+Daftar channel (QRIS, VA bank, e-wallet) **diambil dari API Tripay**, bukan dikeraskan di kode — menyalakan atau mematikan channel cukup dilakukan di dashboard Tripay, tanpa deploy ulang. Kalau Tripay sedang bermasalah, daftarnya kosong dan checkout manual tetap jalan.
+
+### Pemenuhan otomatis
+
+`AUTO_FULFIL_ENABLED=true` membuat pesanan dibuat sendiri begitu pembayaran terkonfirmasi, tanpa Anda sentuh. Tiga jalur bisa otomatis:
+
+- **Perpanjangan** — hanya menggeser tanggal, tidak menyentuh pool akun.
+- **Paket rotating** — tidak mengklaim akun sama sekali.
+- **Paket statis dengan lokasi "Acak"** — sistem memilih akun yang cocok dari pool.
+
+Satu jalur **tidak pernah otomatis, dan ini disengaja**: paket statis dengan negara pilihan sendiri (mis. `US:6,KR:4`). Proxy-nya perlu disiapkan manual di Webshare, jadi memaksakannya otomatis berarti mengirim negara yang salah. Invoice seperti itu berhenti di *menunggu verifikasi* dengan pembayaran yang sudah tercatat masuk, dan Discord mengirim pesan ber-mention — satu-satunya notifikasi yang memanggil Anda, karena uang customer sudah di tangan dan dia sedang menunggu. Halaman invoice admin menandainya dengan spanduk kuning.
+
+Halaman beli jujur soal ini: begitu customer memilih negara tertentu lewat jalur otomatis, muncul keterangan bahwa pesanannya tidak akan instan.
+
+**Biarkan `false` dulu** untuk beberapa transaksi pertama. Pembayaran tetap tercatat lunas dan Discord tetap mengabari; yang berbeda hanya pesanannya Anda buat sendiri lewat `/admin/invoice`, jadi hasil pencocokan akunnya bisa diperiksa sebelum dilepas berjalan sendiri.
+
+### Stok: jangan menjual yang tidak bisa dikirim
+
+Sebelum ini, checkout tidak pernah memeriksa apakah ada akun yang sanggup melayani paket yang dibeli. Selama persetujuan masih manual itu cuma merepotkan — Anda melihatnya dan bisa mengurus. Dengan pembayaran gateway, artinya uang masuk tanpa ada yang bisa diserahkan, tengah malam, tanpa seorang pun tahu.
+
+Sekarang paket yang tidak ada stoknya tampil **Stok habis** dan tombol belinya hilang. Aturan pencocokannya ada di [`lib/stok-match.ts`](lib/stok-match.ts), dan sengaja berbeda di dua tempat:
+
+- **Gerbang checkout** longgar — akun yang info plan-nya belum tersinkron (`proxy_count` masih kosong karena API key-nya belum pernah divalidasi) dianggap mungkin cocok. Kalau sebaliknya, satu akun yang lupa disinkron membuat **seluruh katalog tampak habis** dan penjualan berhenti tanpa sebab yang terlihat.
+- **Pemenuhan otomatis** ketat — akun yang spesifikasinya belum diketahui tidak pernah dipilih. Di sini salah berarti mengirim akun yang kurang IP atau kurang kuota ke customer yang sudah membayar, tanpa ada manusia yang sempat memeriksanya.
+
+Akun yang dipilih otomatis selalu yang **paling mepet**: akun 1000 IP tidak dipakai untuk pesanan 50 IP selama masih ada akun 50 IP, supaya akun besar tetap tersedia untuk pesanan yang hanya bisa dilayani olehnya.
+
+### Keamanan callback
+
+`/api/tripay/callback` adalah satu-satunya pintu yang bisa menandai invoice lunas tanpa ada manusia menekan apa pun, jadi urutannya tidak boleh dibalik:
+
+1. **Signature diverifikasi atas body mentah** sebelum apa pun dibaca — HMAC-SHA256 dengan private key, dibandingkan memakai `timingSafeEqual`. Harus body mentah: body yang sudah di-`JSON.parse` lalu di-`stringify` ulang menghasilkan hash berbeda walau isinya sama.
+2. Hanya status `PAID` yang diproses.
+3. Penandaan lunas dilakukan di dalam SQL (`mark_invoice_paid_tripay`) dan **idempoten** — Tripay memang mengirim ulang callback, dan callback kedua tidak menggeser apa pun.
+4. Satu reference Tripay hanya boleh menempel di satu invoice (*index* unik), dan callback yang membawa reference milik invoice lain ditolak.
+5. Pesanan ganda mustahil: `approve_invoice` menolak invoice yang sudah disetujui, jadi callback yang datang setelah Anda menyetujuinya manual tidak membuat pesanan kedua.
+
+Callback yang tidak bisa diproses dibalas `200` dengan `success: true` — bukan error — supaya Tripay tidak mengulang-ulang callback untuk pembayaran yang sebenarnya sudah tercatat dengan selamat.
+
+> **`TRIPAY_PRIVATE_KEY` adalah rahasia.** Dengan key itu siapa pun bisa memalsukan callback dan menandai invoice lunas tanpa membayar sepeser pun. Simpan hanya sebagai environment variable di Netlify.
 
 ---
 
@@ -355,6 +419,11 @@ Ganti gambar QRIS dengan menimpa `public/qris.png`, dan nomor rekening lewat env
 | `BANK_BCA` / `BANK_BRI` | Tidak | Rekening tujuan, format `nomor|atas nama`. Kosong = nilai bawaan di `lib/payment.ts`. |
 | `QRIS_NAMA` / `QRIS_IMAGE` | Tidak | Nama di QRIS dan letak gambarnya. Bawaan: `/qris.png`. |
 | `CUSTOMER_LOGIN_REQUIRED_FROM` | Tidak | `YYYY-MM-DD`. Pesanan yang **dibuat** sejak tanggal itu wajib dibuka lewat akun. Pesanan lama selamanya bisa dibuka dengan nomor pesanan. Kosong = belum berlaku. |
+| `TRIPAY_API_KEY` | Tidak | Kunci API Tripay. Wajib bertiga dengan dua di bawah — salah satu kosong = gateway mati total. |
+| `TRIPAY_PRIVATE_KEY` | Tidak | **RAHASIA.** Dipakai memverifikasi signature callback; yang memilikinya bisa memalsukan pembayaran. |
+| `TRIPAY_MERCHANT_CODE` | Tidak | Kode merchant Tripay. |
+| `TRIPAY_MODE` | Tidak | `production` = uang sungguhan. Nilai lain atau kosong = sandbox. |
+| `AUTO_FULFIL_ENABLED` | Tidak | `true` = pesanan dibuat sendiri setelah pembayaran gateway terkonfirmasi. Kosong/`false` = tercatat lunas, pesanan tetap Anda buat lewat `/admin/invoice`. |
 
 `DATABASE_URL` tidak diperlukan karena aplikasi terhubung ke Supabase lewat `SUPABASE_URL` + service role key.
 

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { cancelInvoiceAction, markInvoicePaidAction } from "@/app/_actions/account";
+import { cancelInvoiceAction, markInvoicePaidAction, mulaiPembayaranAction } from "@/app/_actions/account";
 import { isiVar } from "@/lib/i18n";
 import { AlertIcon, CheckIcon, ClockIcon, CopyIcon } from "@/components/icons";
 import { Button, cn } from "@/components/ui";
@@ -27,6 +27,10 @@ export interface InvoiceView {
   expiresAt: string;
   alasanTolak: string | null;
   orderNo: string | null;
+  /** Dibayar lewat payment gateway, bukan transfer manual ke rekening. */
+  gateway: boolean;
+  /** Nama channel gateway yang dipilih, mis. "QRIS". */
+  gatewayNama: string | null;
 }
 
 export interface MetodeView {
@@ -84,7 +88,12 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
   const sudahLapor = invoice.status === "menunggu_verifikasi";
 
   const bayar = useServerForm(markInvoicePaidAction);
+  const bukaBayar = useServerForm(mulaiPembayaranAction);
   const batal = useServerForm(cancelInvoiceAction);
+
+  // Garis waktunya beda isi: jalur gateway sudah pasti lunas di langkah
+  // pertama, sedangkan jalur manual baru sampai "konfirmasi diterima".
+  const langkah = invoice.gateway ? k.invoice.langkahOtomatis : k.invoice.langkah;
 
   return (
     <div className="space-y-5">
@@ -140,8 +149,29 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
         )}
       </section>
 
+      {/* Jalur gateway: tidak ada rekening untuk ditampilkan, dan tidak ada
+          yang perlu dilaporkan customer — konfirmasinya datang dari Tripay,
+          bukan dari tombol "saya sudah transfer". */}
+      {menungguBayar && invoice.gateway && (
+        <section className="rounded-3xl border-2 border-ink bg-surface p-5 sm:p-6">
+          <h2 className="font-display text-lg font-extrabold tracking-tight text-ink uppercase">
+            {k.invoice.bayarOtomatisJudul}{" "}
+            <span className="text-brand">{invoice.gatewayNama ?? k.invoice.bayarOtomatisAksen}</span>
+          </h2>
+          <p className="mt-1 text-sm text-muted">{k.invoice.bayarOtomatisPetunjuk}</p>
+
+          <form ref={bukaBayar.formRef} onSubmit={bukaBayar.onSubmit} className="mt-5 space-y-3">
+            <input type="hidden" name="invoice_no" value={invoice.invoiceNo} />
+            <Button type="submit" size="lg" loading={bukaBayar.pending} className="w-full">
+              {k.invoice.bayarSekarang}
+            </Button>
+            <p className="text-center text-xs text-muted">{k.invoice.bayarSekarangBantuan}</p>
+          </form>
+        </section>
+      )}
+
       {/* Rekening hanya tampil selama invoice memang masih perlu dibayar. */}
-      {menungguBayar && metode && (
+      {menungguBayar && !invoice.gateway && metode && (
         <section className="rounded-3xl border-2 border-ink bg-surface p-5 sm:p-6">
           <h2 className="font-display text-lg font-extrabold tracking-tight text-ink uppercase">
             {k.invoice.bayarDengan} <span className="text-brand">{metode.nama}</span>
@@ -192,10 +222,10 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
             {k.invoice.langkahJudul} <span className="text-brand">{k.invoice.langkahAksen}</span>
           </h2>
           <ol className="mt-4 space-y-4">
-            {k.invoice.langkah.map((langkah, index) => {
+            {langkah.map((item, index) => {
               const selesai = index === 0;
               return (
-                <li key={langkah.judul} className="flex gap-3">
+                <li key={item.judul} className="flex gap-3">
                   <span
                     className={cn(
                       "flex size-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold",
@@ -206,16 +236,15 @@ export function InvoicePanel({ invoice, metode }: { invoice: InvoiceView; metode
                     {selesai ? <CheckIcon className="size-3.5" strokeWidth={3} /> : index + 1}
                   </span>
                   <span>
-                    <span className="block text-sm font-bold text-ink">{langkah.judul}</span>
-                    <span className="block text-sm text-muted">{langkah.detail}</span>
+                    <span className="block text-sm font-bold text-ink">{item.judul}</span>
+                    <span className="block text-sm text-muted">{item.detail}</span>
                   </span>
                 </li>
               );
             })}
           </ol>
           <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
-            {k.invoice.catatanManual}
-            account as soon as it&apos;s activated.
+            {invoice.gateway ? k.invoice.catatanOtomatis : k.invoice.catatanManual}
           </p>
         </section>
       )}

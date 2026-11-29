@@ -366,6 +366,20 @@ export const en: Kamus = {
     sudahTransfer: "I've sent the payment",
     sudahTransferBantuan: "Press this only after the transfer has gone through. We'll be notified straight away.",
     batalkan: "Cancel this invoice",
+    bayarOtomatisJudul: "Pay via",
+    bayarOtomatisAksen: "gateway",
+    bayarOtomatisPetunjuk:
+      "You will be taken to a secure payment page. Payment is confirmed automatically — no need to tell us.",
+    bayarSekarang: "Pay now",
+    bayarSekarangBantuan:
+      "Closed the payment tab? Press this to open it again — it is the same bill, not a new one.",
+    langkahOtomatis: [
+      { judul: "Payment confirmed", detail: "received through the payment gateway" },
+      { judul: "Order being prepared", detail: "automatic for Random location" },
+      { judul: "Proxies active", detail: "they appear on your account page" },
+    ],
+    catatanOtomatis:
+      "We have received your payment. If your order needs specific countries we prepare it by hand, usually within 0–2 hours.",
     langkahJudul: "What happens",
     langkahAksen: "next",
     langkah: [
@@ -409,6 +423,18 @@ export const en: Kamus = {
     perpanjangCatatan: "Renewing order {no} — we add {durasi} to its current expiry date.",
     rotatingRingkasPaket: " · shared pool, one API key",
     paketSuffix: " plan",
+    stokHabis: "Out of stock",
+    stokHabisBantuan: "This plan is out of stock right now. Pick another one, or message us on WhatsApp.",
+    grupOtomatis: "Automatic payment",
+    grupManual: "Manual transfer",
+    biayaLayanan: "Service fee",
+    totalBayar: "Total to pay",
+    otomatisCatatan:
+      "Payment is confirmed instantly. Orders with Random location activate automatically within seconds.",
+    manualCatatan:
+      "We check your transfer by hand — proxies are usually active within 0–2 hours during working hours.",
+    lokasiKhususCatatan:
+      "Choosing specific countries means the proxies are prepared by hand, so they are not instant even with automatic payment.",
     metodeBayar: "Payment method",
     catatanLabel: "Note for us (optional)",
     catatanPlaceholder: "e.g. a city, or anything else we should know",

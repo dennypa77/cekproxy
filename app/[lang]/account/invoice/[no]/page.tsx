@@ -14,6 +14,7 @@ import { formatDateTime } from "@/lib/format";
 import { INVOICE_BADGE, labelInvoice } from "@/lib/invoice-status";
 import { waHelpLink } from "@/lib/links";
 import { findMetode } from "@/lib/payment";
+import { channelDariMetode } from "@/lib/tripay";
 import { rupiah, usd } from "@/lib/pricing";
 import { sapuInvoiceKedaluwarsa } from "@/lib/services/invoice";
 
@@ -32,7 +33,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ no: st
   const invoice = await db().getInvoiceByNoForCustomer(decodeURIComponent(no), customer.id);
   if (!invoice) notFound();
 
-  const metode = findMetode(invoice.metode);
+  // Dua jalur bayar hidup berdampingan: metode manual punya rekening untuk
+  // ditampilkan, metode gateway tidak — yang ada hanya tombol ke Tripay.
+  const channel = channelDariMetode(invoice.metode);
+  const metode = channel ? null : findMetode(invoice.metode);
   const badge = INVOICE_BADGE[invoice.status];
   const order = invoice.order_id ? await db().getOrder(invoice.order_id) : null;
 
@@ -71,6 +75,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ no: st
           expiresAt: invoice.expires_at,
           alasanTolak: invoice.alasan_tolak,
           orderNo: order?.shopee_order_no ?? null,
+          gateway: channel !== null,
+          gatewayNama: channel,
         }}
         metode={
           metode && {
