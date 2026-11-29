@@ -376,7 +376,7 @@ export const id = {
       "Tab pembayaran tertutup? Tekan tombol ini untuk membukanya lagi — tagihannya tetap yang sama.",
     langkahOtomatis: [
       { judul: "Pembayaran terkonfirmasi", detail: "diterima lewat payment gateway" },
-      { judul: "Pesanan disiapkan", detail: "otomatis untuk lokasi Acak" },
+      { judul: "Pesanan disiapkan", detail: "otomatis untuk lokasi Acak, selebihnya oleh kami" },
       { judul: "Proxy aktif", detail: "muncul di halaman akun Anda" },
     ],
     catatanOtomatis:
@@ -425,14 +425,12 @@ export const id = {
     perpanjangCatatan: "Memperpanjang pesanan {no} — kami tambahkan {durasi} dari tanggal berakhirnya sekarang.",
     rotatingRingkasPaket: " · pool bersama, satu kunci API",
     paketSuffix: "",
-    stokHabis: "Stok habis",
-    stokHabisBantuan: "Paket ini sedang tidak ada stoknya. Pilih paket lain, atau hubungi kami lewat WhatsApp.",
     grupOtomatis: "Bayar otomatis",
     grupManual: "Transfer manual",
     biayaLayanan: "Biaya layanan",
     totalBayar: "Total bayar",
     otomatisCatatan:
-      "Pembayaran langsung terkonfirmasi. Pesanan dengan lokasi Acak aktif otomatis dalam hitungan detik.",
+      "Pembayaran langsung terkonfirmasi, tanpa perlu lapor ke kami. Pesanan dengan lokasi Acak bisa aktif otomatis; selebihnya kami siapkan dalam 0–2 jam pada jam kerja.",
     manualCatatan:
       "Kami cek transfer Anda secara manual — proxy biasanya aktif dalam 0–2 jam pada jam kerja.",
     lokasiKhususCatatan:

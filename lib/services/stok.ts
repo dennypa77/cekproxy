@@ -1,74 +1,21 @@
 import "server-only";
-import { db, type Invoice, type WebshareAccount } from "../db";
+import { db, type Invoice } from "../db";
 import { findItem } from "../pricing";
-import { akunCocok, pilihAkun, poolRotatingSiap } from "../stok-match";
+import { pilihAkun, poolRotatingSiap } from "../stok-match";
 
 /*
- * Ketersediaan stok.
+ * Kesiapan stok untuk pemenuhan otomatis.
  *
- * Sebelum ada berkas ini, checkout tidak pernah memeriksa apakah kita punya
- * akun yang bisa melayani paket yang dibeli: siapa pun bisa membeli SKU apa
- * pun, dan pemilik baru tahu saat hendak menyetujui invoice. Selama
- * persetujuan masih manual, itu hanya merepotkan — pemilik melihatnya dan
- * bisa mengurus. Begitu pembayaran dikonfirmasi gateway secara otomatis,
- * hal yang sama berarti uang masuk tanpa ada yang bisa dikirim, tengah
- * malam, tanpa seorang pun tahu.
- */
-
-export interface StokKatalog {
-  /** SKU statis yang punya minimal satu akun cocok. */
-  tersedia: Set<string>;
-  /** Pool rotating siap melayani. */
-  rotatingSiap: boolean;
-}
-
-/**
- * Hitung SKU mana saja yang bisa dilayani sekarang.
+ * Ini SENGAJA bukan gerbang penjualan. Pernah dibuat begitu, dan itu salah:
+ * akun Webshare dibeli setelah ada pesanan, bukan distok di muka, jadi
+ * "tidak ada akun cocok" bukan berarti tidak bisa melayani — dan customer
+ * yang ditolak di checkout adalah penjualan yang hilang percuma.
  *
- * Perhatikan: satu akun bisa muncul sebagai stok untuk beberapa SKU
- * sekaligus (akun 100 IP cocok untuk paket 50 IP maupun 100 IP), jadi angka
- * ini tidak boleh dijumlahkan sebagai total stok. Yang dijawabnya cuma satu
- * pertanyaan, dan itu memang pertanyaan yang dibutuhkan checkout: "paket ini
- * bisa saya layani sekarang atau tidak?"
+ * Yang dijawab berkas ini cuma satu: bisakah pesanan ini dibuat SEKARANG
+ * tanpa menunggu pemilik? Kalau tidak, invoicenya berhenti di
+ * 'menunggu_verifikasi' dengan pembayaran tercatat dan pemilik dikabari —
+ * bukan pembeliannya yang dibatalkan.
  */
-export function hitungStok(accounts: WebshareAccount[], skuList: string[]): StokKatalog {
-  const tersedia = new Set<string>();
-
-  for (const sku of skuList) {
-    const item = findItem(sku);
-    if (!item || item.produk !== "statis") continue;
-    // Longgar: ini cuma menentukan tombol "Beli" muncul atau tidak.
-    if (accounts.some((account) => akunCocok(account, item, false))) tersedia.add(sku);
-  }
-
-  return { tersedia, rotatingSiap: poolRotatingSiap(accounts) };
-}
-
-/** Stok untuk daftar SKU, langsung dari database. */
-export async function stokUntuk(skuList: string[]): Promise<StokKatalog> {
-  return hitungStok(await db().listAccounts(), skuList);
-}
-
-/**
- * Paket ini bisa dilayani sekarang?
- *
- * Perpanjangan selalu bisa: pesanannya sudah ada beserta akunnya, dan
- * extend_order hanya menggeser tanggal tanpa menyentuh pool.
- */
-export async function stokTersedia(sku: string, perpanjangan: boolean): Promise<boolean> {
-  if (perpanjangan) return true;
-
-  const item = findItem(sku);
-  if (!item) return false;
-
-  const accounts = await db().listAccounts();
-  if (item.produk === "rotating") return poolRotatingSiap(accounts);
-  // Gerbang checkout memakai aturan longgar, sama dengan yang menentukan
-  // tombol "Beli" tampil — kalau tidak, tombolnya ada tapi ditolak saat
-  // ditekan, dan itu membingungkan tanpa alasan.
-  return accounts.some((account) => akunCocok(account, item, false));
-}
-
 // ---------------------------------------------------------------------------
 // Kesiapan pemenuhan otomatis
 // ---------------------------------------------------------------------------

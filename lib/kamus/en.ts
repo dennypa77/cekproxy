@@ -375,7 +375,7 @@ export const en: Kamus = {
       "Closed the payment tab? Press this to open it again — it is the same bill, not a new one.",
     langkahOtomatis: [
       { judul: "Payment confirmed", detail: "received through the payment gateway" },
-      { judul: "Order being prepared", detail: "automatic for Random location" },
+      { judul: "Order being prepared", detail: "automatic for Random location, otherwise by us" },
       { judul: "Proxies active", detail: "they appear on your account page" },
     ],
     catatanOtomatis:
@@ -423,14 +423,12 @@ export const en: Kamus = {
     perpanjangCatatan: "Renewing order {no} — we add {durasi} to its current expiry date.",
     rotatingRingkasPaket: " · shared pool, one API key",
     paketSuffix: " plan",
-    stokHabis: "Out of stock",
-    stokHabisBantuan: "This plan is out of stock right now. Pick another one, or message us on WhatsApp.",
     grupOtomatis: "Automatic payment",
     grupManual: "Manual transfer",
     biayaLayanan: "Service fee",
     totalBayar: "Total to pay",
     otomatisCatatan:
-      "Payment is confirmed instantly. Orders with Random location activate automatically within seconds.",
+      "Payment is confirmed instantly, with nothing to report to us. Orders with Random location can activate automatically; the rest we prepare within 0–2 hours during working hours.",
     manualCatatan:
       "We check your transfer by hand — proxies are usually active within 0–2 hours during working hours.",
     lokasiKhususCatatan:

@@ -27,7 +27,6 @@ import {
   MAKS_INVOICE_AKTIF,
   paketUntukInvoice,
 } from "@/lib/services/invoice";
-import { stokTersedia } from "@/lib/services/stok";
 import { mulaiPembayaranTripay } from "@/lib/services/pembayaran";
 import { channelDariMetode, tripayAktif } from "@/lib/tripay";
 import { normalizeWaNumber, WA_NUMBER_PATTERN } from "@/lib/wa-number";
@@ -339,13 +338,6 @@ export async function createInvoiceAction(formData: FormData): Promise<AdminActi
     if (!tripayAktif()) return fail("Automatic payment is not available right now.");
   } else if (!findMetode(parsed.data.metode)) {
     return fail("That payment method is not available.");
-  }
-
-  // Jangan pernah menjual yang tidak bisa dikirim. Selama persetujuan masih
-  // manual ini cuma merepotkan, tapi dengan pembayaran gateway artinya uang
-  // masuk tanpa ada yang bisa diserahkan — dan customer sudah terlanjur bayar.
-  if (!(await stokTersedia(parsed.data.sku, Boolean(parsed.data.extend_order_id)))) {
-    return fail("That plan is out of stock right now. Please pick another one or message us on WhatsApp.");
   }
 
   // Lokasi wajib untuk pembelian baru. Perpanjangan tidak: pesanannya sudah

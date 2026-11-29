@@ -29,8 +29,6 @@ export interface PaketRow {
   populer: boolean;
   /** Nominal rupiah, untuk menghitung biaya channel gateway. */
   hargaRp: number;
-  /** Tidak ada akun yang bisa melayani paket ini sekarang. */
-  habis: boolean;
 }
 
 /** Paket statis dan rotating tidak bisa saling menggantikan saat perpanjang. */
@@ -179,7 +177,7 @@ export function BuyCatalog({
                       {rows
                         .filter((p) => p.grupLabel === label)
                         .map((p) => (
-                          <tr key={p.sku} className={cn("transition-colors hover:bg-brand-softer", p.habis && "opacity-50")}>
+                          <tr key={p.sku} className="transition-colors hover:bg-brand-softer">
                             <td className="py-3 pr-3">
                               <span className="font-display text-base font-extrabold text-ink">{p.ip} IP</span>
                               {p.populer && (
@@ -197,13 +195,9 @@ export function BuyCatalog({
                               ≈{p.perIpLabel} / IP
                             </td>
                             <td className="py-3 text-right">
-                              {p.habis ? (
-                                <Badge tone="gray">{k.katalog.stokHabis}</Badge>
-                              ) : (
-                                <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
-                                  {k.katalog.beli}
-                                </Button>
-                              )}
+                              <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
+                                {k.katalog.beli}
+                              </Button>
                             </td>
                           </tr>
                         ))}
@@ -242,7 +236,7 @@ export function BuyCatalog({
                     </thead>
                     <tbody className="divide-y divide-line">
                       {rows.map((p) => (
-                        <tr key={p.sku} className={cn("transition-colors hover:bg-brand-softer", p.habis && "opacity-50")}>
+                        <tr key={p.sku} className="transition-colors hover:bg-brand-softer">
                           <td className="py-3 pr-3">
                             <span className="font-display text-base font-extrabold text-ink">{p.durasiLabel}</span>
                             {p.populer && (
@@ -259,13 +253,9 @@ export function BuyCatalog({
                             {p.perIpLabel}
                           </td>
                           <td className="py-3 text-right">
-                            {p.habis ? (
-                              <Badge tone="gray">{k.katalog.stokHabis}</Badge>
-                            ) : (
-                              <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
-                                {k.katalog.beli}
-                              </Button>
-                            )}
+                            <Button size="sm" onClick={() => setPilihan({ sku: p.sku, extendOrderId: null })}>
+                              {k.katalog.beli}
+                            </Button>
                           </td>
                         </tr>
                       ))}

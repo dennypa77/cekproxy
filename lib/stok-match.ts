@@ -24,49 +24,32 @@ export function kategoriAkun(account: WebshareAccount): string | null {
 }
 
 /**
- * Akun ini sanggup melayani paket tersebut?
+ * Akun ini sanggup melayani paket tersebut, cukup pasti untuk diserahkan
+ * tanpa diperiksa siapa pun?
  *
- * `ketat` menentukan apa yang terjadi pada akun yang spesifikasinya belum
- * diketahui — proxy_count / proxy_subtype baru terisi setelah API key-nya
- * divalidasi (plan_synced_at), dan akun yang baru ditambahkan belum punya
- * itu. Dua pemakaiannya butuh jawaban yang berlawanan:
+ * Satu-satunya pemakainya adalah pemenuhan otomatis, jadi aturannya ketat:
+ * akun yang spesifikasinya belum diketahui — proxy_count / proxy_subtype
+ * baru terisi setelah API key-nya divalidasi (plan_synced_at) — tidak
+ * pernah lolos. Salah di sini berarti mengirim akun yang kurang IP atau
+ * kurang kuota ke customer yang sudah membayar, tanpa ada manusia yang
+ * sempat melihatnya.
  *
- *   ketat = false (gerbang checkout)
- *     Spesifikasi tak diketahui dianggap mungkin cocok. Salah di sini
- *     berarti pesanan perlu diurus manual — merepotkan, tapi bisa
- *     diselesaikan. Kalau sebaliknya, satu akun yang lupa disinkron membuat
- *     SELURUH katalog tampak habis dan penjualan berhenti tanpa sebab yang
- *     terlihat.
- *
- *   ketat = true (pemenuhan otomatis)
- *     Spesifikasi tak diketahui dianggap tidak cocok. Di sini salah berarti
- *     mengirim akun yang kurang IP atau kurang kuota ke customer yang sudah
- *     membayar, tanpa ada manusia yang sempat memeriksanya.
+ * Kalau tidak ada yang lolos, yang terjadi bukan penjualan dibatalkan,
+ * melainkan pesanannya diserahkan ke pemilik untuk disiapkan manual.
  *
  * bandwidth_limit_gb bernilai 0 berarti tanpa batas (lihat planDetail di
  * lib/plan-type.ts), jadi 0 selalu lolos — bukan gagal.
  */
-export function akunCocok(account: WebshareAccount, item: ItemBeli, ketat: boolean): boolean {
+export function akunCocok(account: WebshareAccount, item: ItemBeli): boolean {
   if (account.status !== "available") return false;
   if (item.produk !== "statis") return false;
 
-  const belumTersinkron = account.proxy_count === null && account.proxy_subtype === null;
-  if (belumTersinkron) return !ketat;
-
   if (kategoriAkun(account) !== item.kategoriId) return false;
-
-  if (account.proxy_count === null) {
-    if (ketat) return false;
-  } else if (account.proxy_count < item.ip) {
-    return false;
-  }
+  if (account.proxy_count === null || account.proxy_count < item.ip) return false;
 
   const gb = account.bandwidth_limit_gb;
-  if (gb === null) {
-    if (ketat) return false;
-  } else if (gb > 0 && gb < item.bandwidthGb) {
-    return false;
-  }
+  if (gb === null) return false;
+  if (gb > 0 && gb < item.bandwidthGb) return false;
 
   return true;
 }
@@ -79,8 +62,7 @@ export function akunCocok(account: WebshareAccount, item: ItemBeli, ketat: boole
  * pesanan besar yang hanya bisa dilayani olehnya.
  */
 export function pilihAkun(accounts: WebshareAccount[], item: ItemBeli): WebshareAccount | null {
-  // Ketat: akun ini akan diserahkan ke customer tanpa diperiksa siapa pun.
-  const kandidat = accounts.filter((account) => akunCocok(account, item, true));
+  const kandidat = accounts.filter((account) => akunCocok(account, item));
   if (kandidat.length === 0) return null;
 
   return kandidat.reduce((terbaik, account) => {

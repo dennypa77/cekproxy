@@ -24,13 +24,12 @@ import {
   usdPerIp,
 } from "@/lib/pricing";
 import { listPerpanjang, sapuInvoiceKedaluwarsa } from "@/lib/services/invoice";
-import { stokUntuk, type StokKatalog } from "@/lib/services/stok";
 import { daftarChannel, metodeTripay } from "@/lib/tripay";
 
 export const dynamic = "force-dynamic";
 
 
-function barisPaket(k: Kamus, stok: StokKatalog): PaketRow[] {
+function barisPaket(k: Kamus): PaketRow[] {
   return [
   ...SEMUA_PAKET.map((paket) => ({
     sku: paket.sku,
@@ -46,7 +45,6 @@ function barisPaket(k: Kamus, stok: StokKatalog): PaketRow[] {
     durasiLabel: labelDurasi(MASA_AKTIF_HARI),
     populer: Boolean(paket.populer),
     hargaRp: paket.hargaRp,
-    habis: !stok.tersedia.has(paket.sku),
   })),
   ...PAKET_ROTATING.map((paket) => ({
     sku: paket.sku,
@@ -63,9 +61,6 @@ function barisPaket(k: Kamus, stok: StokKatalog): PaketRow[] {
     durasiLabel: labelDurasi(paket.hari),
     populer: Boolean(paket.populer),
     hargaRp: paket.hargaRp,
-    // Pool rotating tidak mengklaim akun, jadi "stok"-nya cuma soal apakah
-    // ada akun yang menyumbang ke pool sama sekali.
-    habis: !stok.rotatingSiap,
   })),
   ];
 }
@@ -93,10 +88,9 @@ export default async function BeliPage({ searchParams }: { searchParams: Promise
   // Daftar channel Tripay diambil barengan, dan tidak pernah menggagalkan
   // halaman: kalau gateway bermasalah, pilihan otomatisnya saja yang hilang
   // dan checkout manual tetap berjalan seperti biasa.
-  const [perpanjang, invoices, stok, channel] = await Promise.all([
+  const [perpanjang, invoices, channel] = await Promise.all([
     listPerpanjang(customer.id),
     db().listInvoicesByCustomer(customer.id),
-    stokUntuk([...SEMUA_PAKET.map((p) => p.sku), ...PAKET_ROTATING.map((p) => p.sku)]),
     daftarChannel(),
   ]);
 
@@ -144,7 +138,7 @@ export default async function BeliPage({ searchParams }: { searchParams: Promise
       )}
 
       <BuyCatalog
-        paket={barisPaket(k, stok)}
+        paket={barisPaket(k)}
         metode={[
           ...channel.map((c) => ({
             kode: metodeTripay(c.kode),
