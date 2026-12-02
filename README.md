@@ -420,6 +420,7 @@ Callback yang tidak bisa diproses dibalas `200` dengan `success: true` — bukan
 | `DISCORD_MENTION_ID` | Tidak | ID Discord yang di-mention saat ada invoice perlu dicek (17-20 digit). |
 | `BANK_BCA` / `BANK_BRI` | Tidak | Rekening tujuan, format `nomor|atas nama`. Kosong = nilai bawaan di `lib/payment.ts`. |
 | `QRIS_NAMA` / `QRIS_IMAGE` | Tidak | Nama di QRIS dan letak gambarnya. Bawaan: `/qris.png`. |
+| `TRUSTED_PROXY_HOPS` | Ya di Railway | Jumlah proxy tepercaya di depan aplikasi: Railway `1`, Cloudflare proxied + Railway `2`, Netlify/Vercel kosongkan. Salah isi membuat rate limit bisa dilewati **atau** fitur whitelist mengisikan IP keliru ke pelanggan. |
 | `CUSTOMER_LOGIN_REQUIRED_FROM` | Tidak | `YYYY-MM-DD`. Pesanan yang **dibuat** sejak tanggal itu wajib dibuka lewat akun. Pesanan lama selamanya bisa dibuka dengan nomor pesanan. Kosong = belum berlaku. |
 | `TRIPAY_API_KEY` | Tidak | Kunci API Tripay. Wajib bertiga dengan dua di bawah — salah satu kosong = gateway mati total. |
 | `TRIPAY_PRIVATE_KEY` | Tidak | **RAHASIA.** Dipakai memverifikasi signature callback; yang memilikinya bisa memalsukan pembayaran. |

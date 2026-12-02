@@ -4,27 +4,88 @@ import { z } from "./zod";
 /**
  * IP client dari header request.
  *
- * Urutannya penting untuk keamanan: header yang DIISI PLATFORM lebih dulu,
- * karena isinya ditimpa di edge dan tidak bisa dipalsukan client. "x-forwarded-for"
- * baru dipakai sebagai cadangan (mis. saat jalan di belakang nginx sendiri) —
- * kalau dipakai duluan, siapa pun bisa mengirim header itu sendiri dan lolos
- * dari rate limit per IP.
+ * Dua hal bergantung pada ini, dan keduanya rusak kalau nilainya salah:
+ * rate limit per IP (penyerang tinggal mengarang IP untuk lolos) dan isian
+ * otomatis whitelist (pelanggan men-whitelist IP keliru, lalu proxy-nya
+ * tidak jalan dan dia mengira kita yang bermasalah).
  *
- * - "x-nf-client-connection-ip" → Netlify
- * - "x-vercel-forwarded-for"    → Vercel
+ * Akar masalahnya: "x-forwarded-for" bisa dikirim siapa saja. Yang tidak bisa
+ * dipalsukan hanyalah bagian yang DITAMBAHKAN proxy di depan aplikasi, karena
+ * setiap proxy menambahkan alamat pemanggilnya di UJUNG KANAN rantai.
+ *
+ *   client mengirim "x-forwarded-for: 1.2.3.4"
+ *   → aplikasi menerima "1.2.3.4, <IP asli>"
+ *
+ * Jadi entri paling kiri justru nilai karangan client, dan entri yang
+ * ditambahkan proxy terluarlah yang benar.
+ *
+ * TRUSTED_PROXY_HOPS menyatakan berapa proxy tepercaya yang berdiri di depan
+ * aplikasi, dan itu menentukan entri ke berapa dari kanan yang dibaca:
+ *
+ *   Railway                  → 1
+ *   Cloudflare (proxied) + Railway → 2
+ *   Netlify / Vercel         → 0, keduanya mengisi header khususnya sendiri
+ *   lokal / tanpa proxy      → 0
+ *
+ * Angkanya WAJIB cocok dengan kenyataan. Terlalu kecil berarti membaca nilai
+ * karangan client; terlalu besar berarti membaca IP internal platform dan
+ * semua pengunjung berbagi satu ember rate limit.
  */
+
+/** Header yang DIISI PLATFORM dan ditimpa di edge, jadi tidak bisa dipalsukan. */
+const HEADER_PLATFORM = ["x-nf-client-connection-ip", "x-vercel-forwarded-for"] as const;
+
+function trustedHops(): number {
+  const raw = process.env.TRUSTED_PROXY_HOPS?.trim();
+  if (!raw) return 0;
+  const nilai = Number(raw);
+  return Number.isInteger(nilai) && nilai > 0 ? nilai : 0;
+}
+
+let sudahMemperingatkan = false;
+
+/**
+ * Peringatan sekali jalan kalau aplikasi jelas berada di belakang proxy tapi
+ * TRUSTED_PROXY_HOPS belum diisi — diam-diam membaca nilai yang bisa dikarang
+ * jauh lebih berbahaya daripada satu baris log.
+ */
+function peringatkanSekali(): void {
+  if (sudahMemperingatkan || process.env.NODE_ENV !== "production") return;
+  sudahMemperingatkan = true;
+  console.warn(
+    "[ip] TRUSTED_PROXY_HOPS belum di-set padahal ada x-forwarded-for. " +
+      "IP client dibaca dari entri paling kiri, yang BISA DIPALSUKAN client. " +
+      "Set TRUSTED_PROXY_HOPS=1 di Railway (2 kalau lewat Cloudflare proxied).",
+  );
+}
+
 export function getClientIp(headers: Headers): string {
-  const candidates = [
-    headers.get("x-nf-client-connection-ip"),
-    headers.get("x-vercel-forwarded-for")?.split(",")[0],
-    headers.get("x-forwarded-for")?.split(",")[0],
-    headers.get("x-real-ip"),
-  ];
-  for (const candidate of candidates) {
-    const value = candidate?.trim();
-    if (value) return stripIpv4Mapped(value);
+  const hops = trustedHops();
+  const rantai = (headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((bagian) => bagian.trim())
+    .filter(Boolean);
+
+  if (hops > 0) {
+    // Dihitung dari kanan. Kalau rantainya lebih pendek dari yang diharapkan
+    // (konfigurasi tidak cocok), ambil yang paling kiri — itu nilai terbaik
+    // yang tersedia, dan tetap lebih berguna daripada "unknown" yang membuat
+    // semua pengunjung berbagi satu ember rate limit.
+    const nilai = rantai[Math.max(0, rantai.length - hops)];
+    if (nilai) return stripIpv4Mapped(nilai);
+  } else {
+    for (const nama of HEADER_PLATFORM) {
+      const nilai = headers.get(nama)?.split(",")[0]?.trim();
+      if (nilai) return stripIpv4Mapped(nilai);
+    }
+    if (rantai.length > 0) {
+      peringatkanSekali();
+      return stripIpv4Mapped(rantai[0]);
+    }
   }
-  return "unknown";
+
+  const real = headers.get("x-real-ip")?.trim();
+  return real ? stripIpv4Mapped(real) : "unknown";
 }
 
 function stripIpv4Mapped(ip: string): string {
