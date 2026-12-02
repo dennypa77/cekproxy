@@ -66,6 +66,17 @@ export interface RotatingInfo {
 export interface MyIpResponse {
   ip: string | null;
   isIPv4: boolean;
+  /**
+   * Isi rantai proxy apa adanya. HANYA terisi saat diagnosa dinyalakan
+   * (lihat IP_DEBUG di app/api/my-ip/route.ts) — dipakai menentukan
+   * TRUSTED_PROXY_HOPS yang benar saat pindah hosting.
+   */
+  debug?: {
+    xForwardedFor: string[];
+    panjangRantai: number;
+    saranHops: number | null;
+    headerLain: Record<string, string>;
+  };
 }
 
 export const PROXY_FORMATS = ["ip:port:user:pass", "user:pass@ip:port", "ip:port"] as const;
