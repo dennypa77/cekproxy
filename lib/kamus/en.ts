@@ -187,6 +187,8 @@ export const en: Kamus = {
       "Pick a plan and press Order — WhatsApp opens with your choice. Every price already includes the management dashboard. Prices shown in USD (IDR also listed).",
     tanpaBiaya: "No service fee",
     aktifHariSama: "Same-day activation",
+    lokasiTersedia: "Available countries",
+    tanyaPaket: "Ask about plans",
     kolom: {
       jumlahIp: "IP count",
       bandwidth: "Bandwidth",
@@ -199,7 +201,7 @@ export const en: Kamus = {
     labelMasaAktif: "{hari}-day plan",
     palingLaris: "Best seller",
     palingHemat: "Best value",
-    termasukJudul: "Every plan includes",
+    termasukJudul: "Static plans include",
     termasuk: [
       "Dashboard to track bandwidth & IP list",
       "Replace IPs within your quota",

@@ -188,6 +188,8 @@ export const id = {
       "Pilih paket, lalu tekan Pesan — WhatsApp terbuka dengan pilihan Anda. Semua harga sudah termasuk dashboard pengelolaan. Harga ditampilkan dalam USD (rupiah ikut tercantum).",
     tanpaBiaya: "Tanpa biaya layanan",
     aktifHariSama: "Aktif di hari yang sama",
+    lokasiTersedia: "Pilihan negara",
+    tanyaPaket: "Tanya paket",
     kolom: {
       jumlahIp: "Jumlah IP",
       bandwidth: "Bandwidth",
@@ -200,7 +202,7 @@ export const id = {
     labelMasaAktif: "paket {hari} hari",
     palingLaris: "Paling laris",
     palingHemat: "Paling hemat",
-    termasukJudul: "Setiap paket sudah termasuk",
+    termasukJudul: "Paket statis sudah termasuk",
     termasuk: [
       "Dashboard untuk memantau bandwidth & daftar IP",
       "Ganti IP sendiri sesuai kuota",

@@ -12,6 +12,7 @@
  * Ubah daftar di bawah sesuai stok yang benar-benar bisa disediakan —
  * halaman checkout ikut menyesuaikan sendiri, tidak ada yang perlu disentuh
  * di komponen UI.
+ * Untuk negara baru, tambahkan juga PNG di public/flags dari https://flagpedia.net/download/api.
  */
 
 /** Negara untuk paket datacenter (statis maupun rotating). */
