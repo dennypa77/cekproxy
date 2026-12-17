@@ -7,8 +7,8 @@ import { z } from "@/lib/zod";
 import { generateClaimCode, generateRotatingKey } from "@/lib/api-key";
 import { cacheKeys, invalidate } from "@/lib/cache";
 import { db, DbError, type WaTemplate } from "@/lib/db";
-import { checkoutEnabled, getAdminPassword } from "@/lib/env";
-import { endOfJakartaDay, formatDateTime, maskSecret } from "@/lib/format";
+import { checkoutEnabled, getAdminPassword, getRotatingGatewayConfig } from "@/lib/env";
+import { DAY_MS, endOfJakartaDay, formatDateTime, maskSecret } from "@/lib/format";
 import { getClientIp } from "@/lib/ip";
 import { customerPath } from "@/lib/links";
 import { generateTempPassword, hashPassword } from "@/lib/password";
@@ -19,6 +19,7 @@ import type { AdminActionState } from "@/lib/public-types";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { invalidateRotatingPool } from "@/lib/services/rotating";
 import { checkAdminPassword, createAdminSession, destroyAdminSession, isAdmin } from "@/lib/session";
+import { siteHost } from "@/lib/site";
 import {
   PROXY_CREDENTIAL_PATTERN,
   updateProxyCredentials,
@@ -406,7 +407,7 @@ export async function toggleAccountRotatingAction(accountId: string): Promise<Ad
   refreshAdmin();
   return ok(
     next
-      ? `Account "${account.label}" joined the rotating pool.`
+      ? `Rotating enabled for "${account.label}". It joins the pool in the last 4 days of its Webshare term.`
       : `Account "${account.label}" removed from the rotating pool.`,
     next && account.rotating_reserve_gb === null
       ? ["Note: this account has no reserve GB yet, so it can be used up to the account limit."]
@@ -424,6 +425,7 @@ export async function toggleAccountDisabledAction(accountId: string): Promise<Ad
 
   const next = account.status === "disabled" ? "available" : "disabled";
   await repo.updateAccount(accountId, { status: next });
+  if (account.rotating_enabled) await invalidateRotatingPool();
   refreshAdmin();
   return ok(next === "disabled" ? "Account disabled." : "Account re-enabled (available).");
 }
@@ -443,6 +445,7 @@ export async function deleteAccountAction(accountId: string): Promise<AdminActio
   } catch (error) {
     return fail(describeDb(error));
   }
+  if (account.rotating_enabled) await invalidateRotatingPool();
   refreshAdmin();
   return ok(`Account "${account.label}" deleted.`);
 }
@@ -512,34 +515,52 @@ const rotatingOrderSchema = z.object({
   shopee_order_no: orderNoSchema,
   nama_customer: optionalText(100),
   wa_number: optionalWaSchema,
-  expires_date: dateInputSchema,
   rate_per_minute: ratePerMinuteSchema,
   catatan: optionalText(2000),
-});
+}).and(z.discriminatedUnion("billing", [
+  z.object({ billing: z.literal("legacy"), expires_date: dateInputSchema }),
+  z.object({
+    billing: z.literal("metered"),
+    rotating_pool: z.enum(["datacenter", "residential"]),
+    rotating_bandwidth_gb: z.coerce.number().int().min(1).max(100_000),
+    duration_days: z.coerce.number().int().min(1).max(3650),
+  }),
+]));
 
 /** Create a rotating order (shared pool, accessed via an API key). */
 export async function createRotatingOrderAction(formData: FormData): Promise<AdminActionState> {
   const denied = await guard();
   if (denied) return denied;
 
-  const parsed = rotatingOrderSchema.safeParse(formObject(formData));
+  const fields = formObject(formData);
+  const parsed = rotatingOrderSchema.safeParse({ billing: "legacy", ...fields });
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const input = parsed.data;
+  if (input.billing === "metered" && !getRotatingGatewayConfig()) {
+    return fail("Configure the rotating gateway before creating a bandwidth-limited order.");
+  }
 
   try {
     const order = await db().createRotatingOrder({
       shopee_order_no: input.shopee_order_no,
       nama_customer: input.nama_customer,
-      expires_at: endOfJakartaDay(input.expires_date),
+      expires_at: input.billing === "metered"
+        ? new Date(Date.now() + input.duration_days * DAY_MS).toISOString()
+        : endOfJakartaDay(input.expires_date),
       api_key: generateRotatingKey(),
       rate_per_minute: input.rate_per_minute,
       catatan: input.catatan,
       wa_number: input.wa_number,
+      ...(input.billing === "metered" ? {
+        rotating_pool: input.rotating_pool,
+        rotating_bandwidth_gb: input.rotating_bandwidth_gb,
+      } : {}),
     });
     refreshAdmin();
     return ok(`Rotating order ${order.shopee_order_no} created.`, [
       `API key: ${order.api_key}`,
       `Limit: ${order.rate_per_minute} requests/min`,
+      ...(order.rotating_bandwidth_gb ? [`Bandwidth: ${order.rotating_bandwidth_gb} GB · ${order.rotating_pool}`] : []),
       `Expires: ${formatDateTime(order.expires_at)}`,
       `Customer page: ${customerPath(order.shopee_order_no)}`,
     ]);
@@ -850,11 +871,22 @@ export async function extendOrderAction(orderId: string, formData: FormData): Pr
 
   try {
     const order = await db().extendOrder(orderId, parsed.data.days, parsed.data.new_order_no);
+    const expiry = `${formatDateTime(order.expires_at)} WIB`;
+    const orderPath = customerPath(order.shopee_order_no);
     refreshAdmin();
-    return ok(`Extended by ${parsed.data.days} days.`, [
-      `New expiry: ${formatDateTime(order.expires_at)}`,
-      `Order number: ${order.shopee_order_no}`,
-    ]);
+    return {
+      ok: true,
+      message: `Extended for ${parsed.data.days} days from now.`,
+      details: [`New expiry: ${expiry}`, `Order number: ${order.shopee_order_no}`],
+      clipboardText: [
+        "Halo, perpanjangan proxy Anda berhasil.",
+        `Nomor pesanan: ${order.shopee_order_no}`,
+        `Durasi: ${parsed.data.days} hari`,
+        `Berlaku sampai: ${expiry}`,
+        `Cek pesanan: ${siteHost()}${orderPath}`,
+        "Terima kasih — dmproxy",
+      ].join("\n"),
+    };
   } catch (error) {
     return fail(describeDb(error, "The new order number is already used by another order."));
   }

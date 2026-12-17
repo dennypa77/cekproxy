@@ -57,8 +57,11 @@ export function EditAccountForm({
             defaultChecked={account.rotating_enabled}
             className="mt-0.5 size-4 accent-brand-deep"
           />
-          Add this account to the rotating pool
+          Enable this account for rotating
         </label>
+        <p className="mt-1 text-xs text-muted">
+          The account joins the pool during the last 4 days of its Webshare subscription term.
+        </p>
         <div className="mt-3">
           <label className={labelClass} htmlFor="edit-reserve">
             Bandwidth reserve (GB)

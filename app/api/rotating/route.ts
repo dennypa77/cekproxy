@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getRotatingGatewayConfig } from "@/lib/env";
 import { formatProxy, PROXY_FORMATS, type ProxyFormat } from "@/lib/public-types";
 import { getRotatingPool, pickRandom } from "@/lib/services/rotating";
 import { authorizeRotating, type RotatingDenied } from "@/lib/services/rotating-access";
@@ -51,7 +52,18 @@ export async function GET(request: Request) {
     return deny({ status: 400, error: `Parameter format harus salah satu dari: ${PROXY_FORMATS.join(", ")}, json.` });
   }
 
-  const pool = await getRotatingPool();
+  const metered = Boolean(auth.order.rotating_bandwidth_gb);
+  const gateway = metered ? getRotatingGatewayConfig() : null;
+  if (metered && !gateway) return deny({ status: 503, error: "Rotating gateway unavailable", retryAfter: 30 });
+  if (metered && requestedFormat === "ip:port") {
+    return deny({ status: 400, error: "This plan requires proxy credentials. Use ip:port:user:pass or JSON." });
+  }
+  if (auth.order.rotating_bandwidth_gb
+      && (auth.order.rotating_bytes_used ?? 0) >= auth.order.rotating_bandwidth_gb * 1_000_000_000) {
+    return deny({ status: 403, error: "Bandwidth limit reached." });
+  }
+
+  const pool = await getRotatingPool({ category: auth.order.rotating_pool });
   const candidates = country
     ? pool.proxies.filter((proxy) => (proxy.country ?? "").toUpperCase() === country)
     : pool.proxies;
@@ -66,7 +78,13 @@ export async function GET(request: Request) {
     });
   }
 
-  const picked = pickRandom(candidates, count);
+  const picked = gateway ? [{
+    ip: gateway.host,
+    port: gateway.port,
+    username: country ? "dmproxy-" + country : "dmproxy",
+    password: auth.order.api_key!,
+    country: country || null,
+  }] : pickRandom(candidates, count);
 
   if (requestedFormat === "json") {
     return NextResponse.json(
@@ -78,6 +96,7 @@ export async function GET(request: Request) {
           username: proxy.username,
           password: proxy.password,
           country: proxy.country,
+          ...(gateway ? { scheme: gateway.scheme } : {}),
         })),
       },
       { headers: { "cache-control": "no-store" } },

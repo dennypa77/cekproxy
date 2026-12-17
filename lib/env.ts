@@ -33,6 +33,26 @@ export function isProduction(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
+export function getRotatingGatewayConfig() {
+  const secret = process.env.ROTATING_GATEWAY_SECRET?.trim();
+  const endpoint = process.env.ROTATING_GATEWAY_URL?.trim();
+  if (!secret || secret.length < 32 || !endpoint) return null;
+  try {
+    const url = new URL(endpoint);
+    const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return null;
+    if (url.username || url.password || url.pathname !== "/" || url.search || url.hash || url.hostname.includes(":")) {
+      return null;
+    }
+    const scheme: "https" | "http" = url.protocol === "https:" ? "https" : "http";
+    const port = Number(url.port || (scheme === "https" ? 443 : 80));
+    if (port < 1) return null;
+    return { secret, host: url.hostname, port, scheme };
+  } catch {
+    return null;
+  }
+}
+
 export function getSupabaseConfig(): { url: string; serviceRoleKey: string } | null {
   const url = process.env.SUPABASE_URL?.trim();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();

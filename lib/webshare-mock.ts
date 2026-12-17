@@ -121,6 +121,7 @@ function accountFor(apiKey: string): MockAccount {
   const username = `dm${seed.toString(36).slice(0, 6)}`;
   const password = randomPassword(random);
   const now = Date.now();
+  const subscriptionEnd = now + (apiKey === "mock-key-3" ? 3 : 20) * DAY_MS;
 
   const account: MockAccount = {
     plan: {
@@ -136,8 +137,8 @@ function accountFor(apiKey: string): MockAccount {
       id: 500000 + (seed % 400000),
       plan: 100000 + (seed % 900000),
       term: "monthly",
-      start_date: new Date(now - 10 * DAY_MS).toISOString(),
-      end_date: new Date(now + 20 * DAY_MS).toISOString(),
+      start_date: new Date(subscriptionEnd - 30 * DAY_MS).toISOString(),
+      end_date: new Date(subscriptionEnd).toISOString(),
       throttled: false,
     },
     email: profile.email,

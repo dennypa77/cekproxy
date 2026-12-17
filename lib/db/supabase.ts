@@ -124,9 +124,18 @@ export function createSupabaseRepo(url: string, serviceRoleKey: string): Repo {
     },
     async extendOrder(orderId, days, newOrderNo) {
       const res = await sb
-        .rpc("extend_order", { p_order_id: orderId, p_days: days, p_new_order_no: newOrderNo })
+        .rpc("extend_order", { p_order_id: orderId, p_days: days, p_new_order_no: newOrderNo, p_from_now: true })
         .single();
       return check(res) as Order;
+    },
+    async meterRotatingTraffic(input) {
+      return Number(check(await sb.rpc("meter_rotating_traffic", {
+        p_order_id: input.orderId,
+        p_api_key: input.apiKey,
+        p_session_id: input.sessionId,
+        p_bytes: input.bytes,
+        p_close: input.close,
+      })));
     },
 
     async tryStartReplace(orderId, lockSeconds) {

@@ -22,6 +22,7 @@ export interface WebshareAccount {
 }
 
 export type OrderType = "static" | "rotating";
+export type RotatingPoolCategory = "datacenter" | "residential";
 
 export interface Order {
   id: string;
@@ -32,6 +33,9 @@ export interface Order {
   api_key: string | null;
   /** Batas permintaan API rotating per menit. */
   rate_per_minute: number;
+  rotating_pool?: RotatingPoolCategory | null;
+  rotating_bandwidth_gb?: number | null;
+  rotating_bytes_used?: number;
   account_id: string | null;
   nama_customer: string | null;
   expires_at: string;
@@ -151,6 +155,8 @@ export interface NewRotatingOrderInput {
   expires_at: string;
   api_key: string;
   rate_per_minute: number;
+  rotating_pool?: RotatingPoolCategory;
+  rotating_bandwidth_gb?: number;
   catatan: string | null;
   wa_number?: string | null;
 }
@@ -315,6 +321,13 @@ export interface Repo {
   updateOrder(id: string, patch: OrderPatch): Promise<void>;
   setOrderAccount(orderId: string, accountId: string | null): Promise<void>;
   extendOrder(orderId: string, days: number, newOrderNo: string | null): Promise<Order>;
+  meterRotatingTraffic(input: {
+    orderId: string;
+    apiKey: string | null;
+    sessionId: string;
+    bytes: number;
+    close: boolean;
+  }): Promise<number>;
 
   /** Naikkan replace_used + kunci proses secara atomik. false = tidak boleh replace. */
   tryStartReplace(orderId: string, lockSeconds: number): Promise<boolean>;

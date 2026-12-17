@@ -735,6 +735,7 @@ export const id = {
       balasan: "Balasannya teks biasa, satu proxy per baris. Pakai proxy itu seperti biasa:",
       pool: "Pool",
       poolRingkas: "{jumlah} proxy aktif · batas {rate} permintaan/menit",
+      bandwidthTerpakai: "{used} dari {limit} GB terpakai",
       poolDiperbarui: "Data pool diperbarui",
       negaraTersedia: "Negara tersedia",
       contohPakai: "Contoh pemakaian",

@@ -92,7 +92,7 @@ export default async function AccountsPage() {
                       <td className="py-2.5 pr-3">
                         {account.rotating_enabled ? (
                           <>
-                            <Badge tone="blue">in pool</Badge>
+                            <Badge tone="blue">enabled</Badge>
                             <p className="mt-0.5 text-xs whitespace-nowrap text-muted">
                               {account.rotating_reserve_gb === null
                                 ? "no reserve"
@@ -100,7 +100,7 @@ export default async function AccountsPage() {
                             </p>
                           </>
                         ) : (
-                          <span className="text-xs text-muted">not in pool</span>
+                          <span className="text-xs text-muted">off</span>
                         )}
                         <div className="mt-1">
                           <ActionButton
@@ -108,7 +108,7 @@ export default async function AccountsPage() {
                             disabled={account.status === "disabled"}
                             title={account.status === "disabled" ? "A disabled account cannot join the pool" : undefined}
                           >
-                            {account.rotating_enabled ? "Remove" : "Add"}
+                            {account.rotating_enabled ? "Remove" : "Enable"}
                           </ActionButton>
                         </div>
                       </td>

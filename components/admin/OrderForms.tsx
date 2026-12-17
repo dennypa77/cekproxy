@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { toast } from "sonner";
 import { createOrderAction } from "@/app/admin/actions";
+import { CopyIcon } from "@/components/icons";
 import { Button, inputClass, labelClass } from "@/components/ui";
+import { copyText } from "@/lib/client/clipboard";
 import { jakartaDateInput } from "@/lib/format";
 import type { AdminActionState } from "@/lib/public-types";
 import { ResultDetails } from "@/components/ResultDetails";
@@ -251,12 +254,19 @@ export function ExtendOrderForm({ action }: { action: (formData: FormData) => Pr
     resetOnSuccess: true,
     onSuccess: () => setDays("30"),
   });
+  const message = state?.ok ? state.clipboardText : undefined;
+
+  async function copyExtension() {
+    if (!message) return;
+    if (await copyText(message)) toast.success("Extension message copied.");
+    else toast.error("Select the extension message and copy it manually.");
+  }
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-3">
       <div>
         <label className={labelClass} htmlFor="extend_days">
-          Add days
+          Duration from now
         </label>
         <div className="flex flex-wrap gap-2">
           <input
@@ -276,7 +286,7 @@ export function ExtendOrderForm({ action }: { action: (formData: FormData) => Pr
             </Button>
           ))}
         </div>
-        <p className="mt-1 text-xs text-muted">If the order has already expired, the extension is counted from today.</p>
+        <p className="mt-1 text-xs text-muted">The new expiry is calculated from when you click Extend.</p>
       </div>
       <div>
         <label className={labelClass} htmlFor="new_order_no">
@@ -295,6 +305,14 @@ export function ExtendOrderForm({ action }: { action: (formData: FormData) => Pr
         Extend
       </Button>
       <ResultDetails state={state} />
+      {message && (
+        <div className="space-y-2">
+          <textarea aria-label="Extension message" className={inputClass} value={message} rows={6} readOnly />
+          <Button variant="secondary" size="sm" onClick={copyExtension}>
+            <CopyIcon className="size-4" /> Copy extension message
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

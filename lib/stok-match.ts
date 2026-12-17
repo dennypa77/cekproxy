@@ -71,14 +71,3 @@ export function pilihAkun(accounts: WebshareAccount[], item: ItemBeli): Webshare
     return selisih(account) < selisih(terbaik) ? account : terbaik;
   });
 }
-
-/**
- * Pool rotating punya isi?
- *
- * Pesanan rotating tidak mengklaim akun mana pun (lihat approve_invoice di
- * migrasi 0008): semuanya berbagi pool yang sama. Jadi "stok" rotating
- * bukan soal jumlah, hanya soal apakah ada akun yang menyumbang ke pool.
- */
-export function poolRotatingSiap(accounts: WebshareAccount[]): boolean {
-  return accounts.some((account) => account.rotating_enabled && account.status !== "disabled");
-}

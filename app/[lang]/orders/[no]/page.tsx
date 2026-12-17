@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { NotAvailable } from "@/components/customer/NotAvailable";
 import { OrderDashboard } from "@/components/customer/OrderDashboard";
 import { RotatingDashboard } from "@/components/customer/RotatingDashboard";
-import { devConfigHint } from "@/lib/env";
+import { devConfigHint, getRotatingGatewayConfig } from "@/lib/env";
 import { LoginNotice } from "@/components/customer/LoginNotice";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { getClientIp } from "@/lib/ip";
@@ -89,7 +89,7 @@ export default async function OrderPage({ params }: { params: Promise<{ no: stri
     let poolSize = 0;
     let countries: { code: string; count: number }[] = [];
     try {
-      const pool = await getRotatingPool();
+      const pool = await getRotatingPool({ category: order.rotating_pool });
       poolSize = pool.proxies.length;
       countries = poolCountries(pool);
     } catch (error) {
@@ -112,6 +112,9 @@ export default async function OrderPage({ params }: { params: Promise<{ no: stri
         ratePerMinute={order.rate_per_minute}
         poolSize={poolSize}
         countries={countries}
+        bandwidthLimitGb={order.rotating_bandwidth_gb ?? undefined}
+        bandwidthUsedBytes={order.rotating_bytes_used}
+        proxyScheme={order.rotating_bandwidth_gb ? getRotatingGatewayConfig()?.scheme : undefined}
         backHref={backHref}
         backLabel={backLabel}
       />

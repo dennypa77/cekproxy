@@ -25,6 +25,7 @@ interface MemoryState {
   logs: ReplaceLog[];
   rate: Map<string, { count: number; expiresAt: number }>;
   cache: Map<string, { value: unknown; expiresAt: number }>;
+  rotatingMeter?: Map<string, { orderId: string; granted: number; closed: boolean }>;
 }
 
 const DAY = 86_400_000;
@@ -377,10 +378,31 @@ export function createMemoryRepo(): Repo {
         note += `. Nomor pesanan lama: ${order.shopee_order_no}`;
         order.shopee_order_no = newOrderNo;
       }
-      const base = Math.max(new Date(order.expires_at).getTime(), Date.now());
-      order.expires_at = new Date(base + days * DAY).toISOString();
+      order.expires_at = new Date(Date.now() + days * DAY).toISOString();
       order.catatan = order.catatan ? `${order.catatan}\n${note}` : note;
       return clone(order);
+    },
+    async meterRotatingTraffic(input) {
+      const s = state();
+      const order = s.orders.find((item) => item.id === input.orderId);
+      if (!order?.rotating_bandwidth_gb) return 0;
+      const sessions = (s.rotatingMeter ??= new Map());
+      const session = sessions.get(input.sessionId) ?? { orderId: order.id, granted: 0, closed: false };
+      if (session.orderId !== order.id || session.closed) return 0;
+      const used = order.rotating_bytes_used ?? 0;
+      if (input.close) {
+        if (input.bytes < 0 || input.bytes > session.granted) return 0;
+        order.rotating_bytes_used = used - (session.granted - input.bytes);
+        sessions.set(input.sessionId, { ...session, closed: true });
+        return 0;
+      }
+      if (input.apiKey !== order.api_key || !order.is_active || Date.parse(order.expires_at) <= Date.now()
+          || input.bytes < 1 || input.bytes > 2_000_000) return 0;
+      const grant = Math.min(input.bytes, order.rotating_bandwidth_gb * 1_000_000_000 - used);
+      if (grant <= 0) return 0;
+      order.rotating_bytes_used = used + grant;
+      sessions.set(input.sessionId, { ...session, granted: session.granted + grant });
+      return grant;
     },
 
     async tryStartReplace(orderId, lockSeconds) {

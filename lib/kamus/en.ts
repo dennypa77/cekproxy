@@ -726,6 +726,7 @@ export const en: Kamus = {
       balasan: "The response is plain text, one proxy per line. Use those proxies as usual:",
       pool: "Pool",
       poolRingkas: "{jumlah} active proxies · limit {rate} requests/minute",
+      bandwidthTerpakai: "{used} of {limit} GB used",
       poolDiperbarui: "Pool data updated",
       negaraTersedia: "Available countries",
       contohPakai: "Usage example",

@@ -8,23 +8,63 @@ import { jakartaDateInput } from "@/lib/format";
 import { ResultDetails } from "@/components/ResultDetails";
 import { useServerForm } from "@/components/useServerForm";
 
-export function AddRotatingOrderForm({ defaultDate }: { defaultDate: string }) {
+export function AddRotatingOrderForm({ defaultDate, gatewayConfigured }: { defaultDate: string; gatewayConfigured: boolean }) {
   const [date, setDate] = useState(defaultDate);
+  const [metered, setMetered] = useState(gatewayConfigured);
   const [createdPath, setCreatedPath] = useState<string | null>(null);
   const { pending, state, onSubmit, formRef } = useServerForm(createRotatingOrderAction, {
     resetOnSuccess: true,
     onSuccess: (result) => {
       setDate(defaultDate);
-      const line = result.details?.find((d) => d.startsWith("Halaman customer: "));
-      setCreatedPath(line ? line.replace("Halaman customer: ", "") : null);
+      const prefix = "Customer page: ";
+      const line = result.details?.find((detail) => detail.startsWith(prefix));
+      setCreatedPath(line?.slice(prefix.length) ?? null);
     },
   });
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-3">
-      <p className="text-sm text-muted">
-        A rotating order isn't tied to a single account. The customer gets an API key to pull random proxies from the pool.
-      </p>
+      <div>
+        <label className={labelClass} htmlFor="rot_billing">Package type</label>
+        <select
+          id="rot_billing"
+          name="billing"
+          className={inputClass}
+          value={metered ? "metered" : "legacy"}
+          onChange={(event) => setMetered(event.target.value === "metered")}
+        >
+          <option value="metered">Bandwidth limit</option>
+          <option value="legacy">Duration only</option>
+        </select>
+        {metered && !gatewayConfigured && (
+          <p className="mt-1 text-xs text-warn">Configure the rotating gateway to create bandwidth-limited orders.</p>
+        )}
+      </div>
+
+      {metered && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelClass} htmlFor="rot_pool">Proxy pool</label>
+            <select id="rot_pool" name="rotating_pool" className={inputClass}>
+              <option value="datacenter">Datacenter</option>
+              <option value="residential">Residential</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="rot_bandwidth">Bandwidth limit (GB)</label>
+            <input
+              id="rot_bandwidth"
+              name="rotating_bandwidth_gb"
+              type="number"
+              min={1}
+              max={100000}
+              defaultValue={100}
+              required
+              className={inputClass}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
@@ -56,27 +96,43 @@ export function AddRotatingOrderForm({ defaultDate }: { defaultDate: string }) {
 
 
       <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
-        <div>
-          <label className={labelClass} htmlFor="rot_expires_date">
-            Expiry date (23:59 WIB)
-          </label>
-          <div className="flex flex-wrap gap-2">
+        {metered ? (
+          <div>
+            <label className={labelClass} htmlFor="rot_days">Duration from now (days)</label>
             <input
-              id="rot_expires_date"
-              name="expires_date"
-              type="date"
+              id="rot_days"
+              name="duration_days"
+              type="number"
+              min={1}
+              max={3650}
+              defaultValue={14}
               required
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className={`${inputClass} w-auto flex-1`}
+              className={inputClass}
             />
-            {[7, 30].map((days) => (
-              <Button key={days} variant="secondary" onClick={() => setDate(jakartaDateInput(days))}>
-                +{days} days
-              </Button>
-            ))}
           </div>
-        </div>
+        ) : (
+          <div>
+            <label className={labelClass} htmlFor="rot_expires_date">
+              Expiry date (23:59 WIB)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <input
+                id="rot_expires_date"
+                name="expires_date"
+                type="date"
+                required
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                className={`${inputClass} w-auto flex-1`}
+              />
+              {[7, 14, 30].map((days) => (
+                <Button key={days} variant="secondary" onClick={() => setDate(jakartaDateInput(days))}>
+                  +{days} days
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
         <div>
           <label className={labelClass} htmlFor="rot_rate">
             Limit / min
@@ -101,7 +157,7 @@ export function AddRotatingOrderForm({ defaultDate }: { defaultDate: string }) {
         <input id="rot_catatan" name="catatan" maxLength={2000} className={inputClass} />
       </div>
 
-      <Button type="submit" loading={pending}>
+      <Button type="submit" loading={pending} disabled={metered && !gatewayConfigured}>
         Create rotating order
       </Button>
       <ResultDetails state={state} />

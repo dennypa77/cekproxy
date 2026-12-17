@@ -257,12 +257,18 @@ const realTransport: WebshareTransport = {
     return parseOrThrow(z.object({ bandwidth_total: z.number() }), data, "stats aggregate").bandwidth_total;
   },
 
-  async listAllProxies(apiKey) {
+  async listAllProxies(apiKey, mode = "direct") {
+    const schema = mode === "backbone"
+      ? proxySchema.extend({
+          proxy_address: z.unknown().transform(() => "p.webshare.io"),
+          port: z.unknown().transform(() => 80),
+        })
+      : proxySchema;
     return fetchAllPages(
       apiKey,
       "/api/v2/proxy/list/",
-      { mode: "direct", page: 1, page_size: 100 },
-      proxySchema,
+      { mode, page: 1, page_size: 100 },
+      schema,
       "proxy list",
     );
   },
@@ -339,6 +345,15 @@ export async function getActivePlan(apiKey: string): Promise<PlanInfo> {
   return active;
 }
 
+export async function getSubscriptionPeriodEnd(apiKey: string): Promise<number> {
+  const [subscription] = await transport().getSubscriptions(apiKey);
+  const end = Date.parse(subscription?.end_date ?? "");
+  if (!Number.isFinite(end)) {
+    throw new WebshareError("invalid_response", "Akhir periode langganan tidak valid");
+  }
+  return end;
+}
+
 export interface ApiKeyInfo {
   plan: PlanInfo;
   email: string | null;
@@ -407,8 +422,8 @@ export async function getBandwidthUsage(apiKey: string): Promise<BandwidthUsage>
   };
 }
 
-export function listAllProxies(apiKey: string): Promise<ProxyItem[]> {
-  return transport().listAllProxies(apiKey);
+export function listAllProxies(apiKey: string, mode?: "direct" | "backbone"): Promise<ProxyItem[]> {
+  return transport().listAllProxies(apiKey, mode);
 }
 
 /** Negara yang tersedia untuk replace (tanpa ZZ dan tanpa yang bernilai 0). */

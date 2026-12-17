@@ -1,7 +1,8 @@
 import "server-only";
 import { db, type Invoice } from "../db";
 import { findItem } from "../pricing";
-import { pilihAkun, poolRotatingSiap } from "../stok-match";
+import { pilihAkun } from "../stok-match";
+import { getRotatingPool } from "./rotating";
 
 /*
  * Kesiapan stok untuk pemenuhan otomatis.
@@ -38,7 +39,7 @@ export interface RencanaPemenuhan {
 export const ALASAN_MANUAL_TEKS: Record<AlasanManual, string> = {
   lokasi_khusus: "Customer memilih negara tertentu — proxy-nya perlu disiapkan manual di Webshare.",
   stok_habis: "Tidak ada akun tersedia yang cocok dengan paket ini.",
-  pool_kosong: "Belum ada akun yang menyumbang ke pool rotating.",
+  pool_kosong: "Belum ada proxy yang memenuhi syarat pool rotating.",
   paket_hilang: "SKU pada invoice tidak ada lagi di katalog.",
   fitur_mati: "Pemenuhan otomatis sedang dimatikan (AUTO_FULFIL_ENABLED).",
 };
@@ -67,10 +68,9 @@ export async function rencanakanPemenuhan(
     return { otomatis: true, accountId: null, alasan: null };
   }
 
-  const accounts = await db().listAccounts();
-
   if (invoice.produk === "rotating") {
-    return poolRotatingSiap(accounts)
+    const pool = await getRotatingPool();
+    return pool.proxies.length > 0
       ? { otomatis: true, accountId: null, alasan: null }
       : { otomatis: false, accountId: null, alasan: "pool_kosong" };
   }
@@ -84,7 +84,7 @@ export async function rencanakanPemenuhan(
   const item = findItem(invoice.paket_sku);
   if (!item) return { otomatis: false, accountId: null, alasan: "paket_hilang" };
 
-  const account = pilihAkun(accounts, item);
+  const account = pilihAkun(await db().listAccounts(), item);
   return account
     ? { otomatis: true, accountId: account.id, alasan: null }
     : { otomatis: false, accountId: null, alasan: "stok_habis" };

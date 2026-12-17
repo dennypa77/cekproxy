@@ -1,0 +1,84 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import { ROTATING_KEY_PATTERN } from "@/lib/api-key";
+import { db } from "@/lib/db";
+import { getRotatingGatewayConfig, isTestMode } from "@/lib/env";
+import { getRotatingPool, pickRandom } from "@/lib/services/rotating";
+import { authorizeRotating } from "@/lib/services/rotating-access";
+import { z } from "@/lib/zod";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+const orderKey = z.string().regex(ROTATING_KEY_PATTERN);
+const meter = { orderId: z.uuid(), sessionId: z.uuid() };
+const inputSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("connect"), apiKey: orderKey, country: z.string().regex(/^[A-Z]{2}$/).optional() }),
+  z.object({ action: z.literal("grant"), ...meter, apiKey: orderKey, bytes: z.number().int().min(1).max(2_000_000) }),
+  z.object({ action: z.literal("close"), ...meter, bytes: z.number().int().min(0).max(100_000_000_000_000) }),
+]);
+
+function reply(value: object, status = 200) {
+  return NextResponse.json(value, { status, headers: { "cache-control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  const config = getRotatingGatewayConfig();
+  if (!config) return reply({ error: "Gateway unavailable" }, 404);
+
+  const provided = Buffer.from(request.headers.get("x-rotating-gateway-secret") ?? "");
+  const expected = Buffer.from(config.secret);
+  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    return reply({ error: "Gateway authentication failed" }, 401);
+  }
+
+  const input = inputSchema.safeParse(await request.json().catch(() => null));
+  if (!input.success) return reply({ error: "Invalid gateway request" }, 400);
+  const data = input.data;
+  if (data.action !== "connect") {
+    const bytes = await db().meterRotatingTraffic({
+      orderId: data.orderId,
+      sessionId: data.sessionId,
+      bytes: data.bytes,
+      apiKey: data.action === "grant" ? data.apiKey : null,
+      close: data.action === "close",
+    });
+    return reply({ bytes });
+  }
+
+  const auth = await authorizeRotating(new Request(request.url, {
+    headers: { "x-api-key": data.apiKey },
+  }));
+  if (!auth.ok) return reply({ error: auth.denied.error }, auth.denied.status);
+  const order = auth.order;
+  if (!order.rotating_bandwidth_gb || !order.rotating_pool) {
+    return reply({ error: "This order has no metered access" }, 403);
+  }
+  if ((order.rotating_bytes_used ?? 0) >= order.rotating_bandwidth_gb * 1_000_000_000) {
+    return reply({ error: "Bandwidth limit reached" }, 403);
+  }
+
+  const pool = await getRotatingPool({ category: order.rotating_pool });
+  const choices = data.country ? pool.proxies.filter((proxy) => proxy.country === data.country) : pool.proxies;
+  const [proxy] = pickRandom(choices, 1);
+  if (!proxy) return reply({ error: "No proxy available from this pool right now" }, 503);
+  const account = pool.accounts.find((item) => item.id === proxy.accountId);
+  if (!account?.included) return reply({ error: "Source account unavailable" }, 503);
+  const expiresAt = Math.min(Date.parse(order.expires_at), account.expiresAt);
+  if (expiresAt <= Date.now()) return reply({ error: "Validity has ended" }, 403);
+
+  const username = proxy.ip === "p.webshare.io"
+    ? [proxy.username, data.country?.toLowerCase(), "rotate"].filter(Boolean).join("-")
+    : proxy.username;
+  const demo = isTestMode();
+  const demoPort = Number(process.env.ROTATING_GATEWAY_TEST_UPSTREAM_PORT);
+  if (demo && (!Number.isSafeInteger(demoPort) || demoPort < 1 || demoPort > 65535)) {
+    return reply({ error: "Demo traffic requires a loopback test proxy" }, 503);
+  }
+  return reply({ orderId: order.id, expiresAt, upstream: {
+    host: demo ? "127.0.0.1" : proxy.ip,
+    port: demo ? demoPort : proxy.port,
+    username,
+    password: proxy.password,
+  } });
+}

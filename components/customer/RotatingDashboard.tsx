@@ -41,6 +41,9 @@ export interface RotatingDashboardProps {
   ratePerMinute: number;
   poolSize: number;
   countries: { code: string; count: number }[];
+  bandwidthLimitGb?: number;
+  bandwidthUsedBytes?: number;
+  proxyScheme?: "http" | "https";
   /** Tujuan tombol kembali: "/account" kalau pesanan ini ada di akun customer. */
   backHref?: string;
   backLabel?: string;
@@ -62,13 +65,16 @@ export function RotatingDashboard(props: RotatingDashboardProps) {
   } = props;
 
   const [pool, setPool] = useState({ poolSize: props.poolSize, countries: props.countries });
+  const [bandwidthUsed, setBandwidthUsed] = useState(props.bandwidthUsedBytes ?? 0);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const expiringSoon = !expired && daysLeft <= WARNING_DAYS;
 
   const endpoint = `${baseUrl}/api/rotating?key=${apiKey}`;
-  const curlExample = `curl "${endpoint}&count=5"`;
-  const proxyExample = `curl -x "http://USER:PASS@IP:PORT" https://api.ipify.org`;
+  const bandwidthLimit = props.bandwidthLimitGb ?? 0;
+  const metered = bandwidthLimit > 0;
+  const curlExample = metered ? `curl "${endpoint}&format=json"` : `curl "${endpoint}&count=5"`;
+  const proxyExample = `curl -x "${props.proxyScheme ?? "http"}://USER:PASS@HOST:PORT" https://api.ipify.org`;
 
   async function copy(text: string, label: string) {
     const ok = await copyText(text);
@@ -85,6 +91,7 @@ export function RotatingDashboard(props: RotatingDashboardProps) {
       return;
     }
     setPool({ poolSize: result.data.poolSize, countries: result.data.countries });
+    setBandwidthUsed(result.data.bandwidthUsedBytes ?? 0);
     setUpdatedAt(result.data.updatedAt);
     toast.success(k.dasbor.rotating.poolDiperbarui);
   }
@@ -115,6 +122,13 @@ export function RotatingDashboard(props: RotatingDashboardProps) {
           <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-brand-soft px-3 py-1 text-xs font-bold">
             <RefreshIcon className="size-3.5" /> Rotating
           </span>
+          {metered && (
+            <span className="inline-flex items-center rounded-full border-2 border-line px-3 py-1 text-xs font-semibold">
+              {isiVar(k.dasbor.rotating.bandwidthTerpakai, {
+                used: (bandwidthUsed / 1_000_000_000).toFixed(2), limit: bandwidthLimit,
+              })}
+            </span>
+          )}
           {namaCustomer && (
             <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-surface px-3 py-1 text-xs font-bold">
               <UserIcon className="size-3.5" /> {namaCustomer}
@@ -287,7 +301,9 @@ export function RotatingDashboard(props: RotatingDashboardProps) {
                     </tr>
                     <tr>
                       <td className="px-3 py-2 font-mono">format</td>
-                      <td className="px-3 py-2 font-mono">ip:port:user:pass, user:pass@ip:port, ip:port, json</td>
+                      <td className="px-3 py-2 font-mono">
+                        ip:port:user:pass, user:pass@ip:port, {metered ? "" : "ip:port, "}json
+                      </td>
                       <td className="px-3 py-2">{k.dasbor.rotating.descFormat}</td>
                     </tr>
                   </tbody>

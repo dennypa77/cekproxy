@@ -88,7 +88,7 @@ export interface WebshareTransport {
   getSubscriptions(apiKey: string): Promise<SubscriptionInfo[]>;
   getProfileEmail(apiKey: string): Promise<string | null>;
   getAggregateBandwidthBytes(apiKey: string, gteIso: string, lteIso: string, planId: number): Promise<number>;
-  listAllProxies(apiKey: string): Promise<ProxyItem[]>;
+  listAllProxies(apiKey: string, mode?: "direct" | "backbone"): Promise<ProxyItem[]>;
   getAvailableCountriesRaw(apiKey: string): Promise<Record<string, number>>;
   createReplacement(apiKey: string, ip: string, target: ReplaceTarget): Promise<ReplacementJob>;
   getReplacement(apiKey: string, id: number): Promise<ReplacementJob>;

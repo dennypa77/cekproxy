@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { checkAccountAction, updateAccountAction } from "@/app/admin/actions";
+import { checkAccountAction, extendOrderAction, updateAccountAction } from "@/app/admin/actions";
 import { AccountBandwidth } from "@/components/admin/AccountBandwidth";
 import { ActionButton } from "@/components/admin/ActionButton";
 import { EditAccountForm } from "@/components/admin/EditAccountForm";
+import { ExtendOrderForm } from "@/components/admin/OrderForms";
 import { ChevronLeftIcon } from "@/components/icons";
 import { Badge, Card } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -70,6 +71,12 @@ export default async function EditAccountPage({ params }: { params: Promise<{ id
           }}
         />
       </Card>
+      {order && (
+        <Card>
+          <h2 className="mb-3 font-semibold text-ink">Extend linked order</h2>
+          <ExtendOrderForm action={extendOrderAction.bind(null, order.id)} />
+        </Card>
+      )}
     </div>
   );
 }

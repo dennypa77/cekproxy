@@ -186,8 +186,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <Card>
               <h2 className="mb-1 font-semibold text-ink">Rotating access</h2>
               <p className="mb-3 text-sm text-muted">
-                Proxies are drawn at random from all accounts marked to join the rotating pool on the Account Pool page.
+                Proxies are drawn from enabled accounts in the last 4 days of their Webshare subscription term.
               </p>
+              {order.rotating_bandwidth_gb && (
+                <p className="mb-3 text-sm text-ink">
+                  {order.rotating_pool === "datacenter" ? "Datacenter" : "Residential"} ·{" "}
+                  {((order.rotating_bytes_used ?? 0) / 1_000_000_000).toFixed(2)} / {order.rotating_bandwidth_gb} GB used
+                </p>
+              )}
               {order.api_key ? (
                 <RotatingOrderCard
                   apiKey={order.api_key}

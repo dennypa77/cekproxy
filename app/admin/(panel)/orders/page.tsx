@@ -4,6 +4,7 @@ import { AddOrderForm } from "@/components/admin/OrderForms";
 import { SearchIcon } from "@/components/icons";
 import { Badge, Button, buttonClass, Card, cn, inputClass } from "@/components/ui";
 import { db } from "@/lib/db";
+import { getRotatingGatewayConfig } from "@/lib/env";
 import { daysLeft, formatDateTime, jakartaDateInput } from "@/lib/format";
 import { customerPath } from "@/lib/links";
 import { normalizeOrderNo } from "@/lib/order-no";
@@ -64,7 +65,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </Card>
         <Card>
           <h2 className="mb-3 font-semibold text-ink">Add rotating order (pool)</h2>
-          <AddRotatingOrderForm defaultDate={jakartaDateInput(30)} />
+          <AddRotatingOrderForm defaultDate={jakartaDateInput(30)} gatewayConfigured={Boolean(getRotatingGatewayConfig())} />
         </Card>
       </div>
 

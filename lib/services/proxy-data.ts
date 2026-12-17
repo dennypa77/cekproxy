@@ -24,6 +24,11 @@ export async function getProxies(account: WebshareAccount, options: { fresh?: bo
   return result.value;
 }
 
+export async function getBackboneProxies(account: WebshareAccount): Promise<ProxyItem[]> {
+  return (await cached(cacheKeys.proxies(account.id) + ":backbone", PROXIES_TTL,
+    () => listAllProxies(account.api_key, "backbone"))).value;
+}
+
 export async function getCountries(account: WebshareAccount): Promise<Record<string, number>> {
   return (await cached(cacheKeys.countries(account.id), COUNTRIES_TTL, () => getAvailableCountries(account.api_key)))
     .value;

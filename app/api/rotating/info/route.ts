@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   }
 
   const fresh = new URL(request.url).searchParams.get("fresh") === "1";
-  const pool = await getRotatingPool({ fresh });
+  const pool = await getRotatingPool({ fresh, category: auth.order.rotating_pool });
 
   const data: RotatingInfo = {
     poolSize: pool.proxies.length,
@@ -25,6 +25,10 @@ export async function GET(request: Request) {
     ratePerMinute: auth.order.rate_per_minute,
     expiresAt: auth.order.expires_at,
     updatedAt: new Date(pool.builtAt).toISOString(),
+    ...(auth.order.rotating_bandwidth_gb ? {
+      bandwidthLimitGb: auth.order.rotating_bandwidth_gb,
+      bandwidthUsedBytes: auth.order.rotating_bytes_used ?? 0,
+    } : {}),
   };
 
   return NextResponse.json({ ok: true, data }, { headers: { "cache-control": "no-store" } });

@@ -61,6 +61,8 @@ export interface RotatingInfo {
   ratePerMinute: number;
   expiresAt: string;
   updatedAt: string;
+  bandwidthLimitGb?: number;
+  bandwidthUsedBytes?: number;
 }
 
 export interface MyIpResponse {
@@ -100,4 +102,5 @@ export type AdminActionState = {
   ok: boolean;
   message: string;
   details?: string[];
+  clipboardText?: string;
 };

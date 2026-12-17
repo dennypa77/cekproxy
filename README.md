@@ -183,7 +183,7 @@ Buka `/admin` dan login dengan `ADMIN_PASSWORD`.
 **Kelola pesanan** (klik nomor pesanan atau tombol *Kelola*):
 
 - **Edit**: nomor pesanan, nama, tanggal expired, kuota replace, dan replace terpakai, plus tombol reset ke 0.
-- **Perpanjang**: tambah X hari. Jika pesanan sudah expired, perpanjangan dihitung dari hari ini. Anda bisa sekaligus mengganti ke nomor pesanan Shopee yang baru; nomor lama otomatis dicatat di kolom catatan. Setelah ganti nomor, link lama tidak berlaku lagi, jadi kirim link baru ke customer.
+- **Perpanjang**: atur tanggal kedaluwarsa ke waktu tombol **Extend** ditekan ditambah durasi yang dipilih. Anda bisa sekaligus mengganti nomor pesanan Shopee. Nomor lama dicatat di kolom catatan. Gunakan **Copy extension message** untuk menyalin tanggal baru dan tautan pesanan. Jalankan migrasi `0010_admin_extend_from_now.sql` untuk memakai tombol ini di Supabase.
 - **Lepas akun**: akun kembali *available*. Sebelum dipakai customer lain, disarankan menghapus IP whitelist dan mengganti password proxy di dashboard Webshare.
 - **Nonaktifkan**: customer tidak bisa membuka halaman pesanan.
 - **Log replace**: semua percobaan replace beserta error teknisnya (hanya terlihat oleh admin).
@@ -198,12 +198,22 @@ Buka `/admin` dan login dengan `ADMIN_PASSWORD`.
 
 Paket rotating memakai **pool gabungan**: sisa bandwidth dari akun-akun yang sudah dipakai customer statis bisa dijual lagi sebagai proxy rotating, tanpa server tambahan.
 
-1. **Pool Akun → kolom Pool rotating**: klik **Ikutkan** pada akun yang boleh menyumbang proxy. Lewat tombol **Edit** Anda juga bisa mengisi **cadangan bandwidth (GB)**, yaitu jatah yang disisakan untuk pemilik akun. Contoh: akun 250 GB dengan cadangan 200 GB hanya menyumbang sampai pemakaian mencapai 50 GB, setelah itu akun otomatis keluar dari pool. Kosongkan cadangan jika akun boleh dipakai sampai limitnya.
+1. **Pool Akun → kolom Pool rotating**: aktifkan akun yang boleh menyumbang proxy. Akun otomatis masuk pool dalam 4 hari terakhir periode langganan Webshare, selama masih memenuhi cadangan bandwidth yang Anda atur lewat **Edit**. Contoh: akun 250 GB dengan cadangan 200 GB berhenti menyumbang setelah pemakaian mencapai 50 GB. Kosongkan cadangan jika akun boleh dipakai sampai limitnya.
 2. **Pesanan → Tambah pesanan rotating (pool)**: isi nomor pesanan Shopee, tanggal expired, dan **batas permintaan per menit**. Pesanan rotating tidak menempel ke satu akun, jadi tidak perlu memilih akun.
 3. Setelah tersimpan, kunci API (`dmr_...`) langsung tampil. Kirim link `https://domain-anda/pesanan/NOMORPESANAN` ke customer — halaman itu berisi kunci, alamat endpoint, contoh `curl`, dan daftar parameter.
 4. Di halaman **Kelola pesanan** rotating ada kartu **Akses rotating**: salin kunci/endpoint, ubah batas per menit, atau **Ganti kunci API** kalau kuncinya bocor (kunci lama langsung berhenti bekerja).
 
 Batas paket rotating = **masa aktif + jumlah permintaan per menit**. Saat pesanan expired atau dinonaktifkan, kunci API langsung ditolak.
+
+#### Paket Rotating dengan batas bandwidth
+
+Di **Orders → Add rotating order → Bandwidth limit**, pilih pool **Datacenter** atau **Residential**, isi batas GB, dan tentukan durasinya dalam hari. Durasi dimulai saat pesanan dibuat. Gateway memilih akun sumber setiap kali pelanggan membuka koneksi baru, dari pool yang dipilih dan dalam empat hari terakhir periode Webshare. Trafik unggah dan unduh mengurangi satu saldo bandwidth untuk pesanan tersebut. Batasnya berlaku meskipun pelanggan memakai beberapa koneksi atau akun sumber yang berbeda. Bandwidth akun sumber dipakai saat ada trafik.
+
+Untuk menjalankan gateway secara lokal, set `ROTATING_GATEWAY_URL=http://localhost:3128`, buat `ROTATING_GATEWAY_SECRET` acak minimal 32 karakter, lalu cocokkan `ROTATING_GATEWAY_APP_URL` dengan URL Next.js lokal. Jalankan `npm run rotating:gateway` bersama Next.js. Untuk menguji trafik dengan mode demo, arahkan `ROTATING_GATEWAY_TEST_UPSTREAM_PORT` ke server proxy uji di loopback.
+
+Untuk produksi, jalankan migrasi `0010_admin_extend_from_now.sql` dan `0011_metered_rotating.sql` sebelum merilis kode. Layanan gateway dapat dibangun dengan `deploy/rotating-gateway/Dockerfile`. Isi sertifikat lengkap dan kunci TLS di `ROTATING_GATEWAY_TLS_CERT_PEM` dan `ROTATING_GATEWAY_TLS_KEY_PEM`, atau gunakan dua variabel path berkas di `.env.example`. Di Railway, arahkan TCP Proxy ke port internal gateway dan isi `ROTATING_GATEWAY_URL` dengan URL HTTPS dan port publiknya. Next.js dan gateway harus memakai secret yang sama. Untuk paket berkuota, `format=json` mengembalikan alamat gateway dan skema untuk koneksi proxy. Gateway memilih akun sumber saat koneksi baru dibuka.
+
+Gateway mengambil saldo paket dalam blok hingga 2 MB dan mengembalikan bagian yang belum terpakai saat koneksi ditutup. Jika proses gateway mati mendadak, sisa blok pada koneksi yang sedang aktif bisa tetap tercatat sebagai pemakaian.
 
 #### Dijual sendiri lewat checkout
 
@@ -488,7 +498,7 @@ Semua endpoint diakhiri `/` dan memakai header `Authorization: Token <API_KEY>`.
 
 ### Pool rotating ([`lib/services/rotating.ts`](lib/services/rotating.ts))
 
-- Pool dibangun dari akun dengan `rotating_enabled = true` dan status bukan `disabled`, maksimal 3 akun diproses bersamaan.
+- Pool dibangun dari akun dengan `rotating_enabled = true` dan status bukan `disabled`, maksimal 3 akun diproses bersamaan. Akun hanya menyumbang selama 96 jam terakhir sebelum `end_date` periode langganan Webshare. Akun dilewati jika tanggal gagal dibaca atau periodenya sudah berakhir, termasuk saat pool masih ada di cache.
 - Jika akun punya **cadangan bandwidth** (`rotating_reserve_gb`), pemakaiannya dicek lebih dulu. Akun dikeluarkan dari pool bila `terpakai >= limit - cadangan`, atau bila data bandwidth-nya gagal dibaca (tidak ada asumsi diam-diam bahwa pemakaiannya 0).
 - Hanya proxy berstatus `valid` yang masuk pool. Hasilnya di-cache 60 detik, dan cache langsung dibuang saat admin mengubah akun atau menyalakan/mematikan keikutsertaan pool.
 - Kunci API dibuat acak 128-bit (`dmr_` + 32 hex, lihat [`lib/api-key.ts`](lib/api-key.ts)) dan disimpan unik di tabel `orders`. Pesanan rotating tidak memakai `account_id` maupun kuota replace.
