@@ -191,8 +191,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               </p>
               {order.rotating_bandwidth_gb && (
                 <p className="mb-3 text-sm text-ink">
-                  {order.rotating_pool === "datacenter" ? "Datacenter" : "Residential"} ·{" "}
-                  {((order.rotating_bytes_used ?? 0) / 1_000_000_000).toFixed(2)} / {order.rotating_bandwidth_gb} GB used
+                  {order.rotating_pool === "datacenter"
+                    ? "Datacenter"
+                    : order.rotating_pool === "mix"
+                      ? "Mix (Datacenter + Residential)"
+                      : "Residential"}{" "}
+                  · {((order.rotating_bytes_used ?? 0) / 1_000_000_000).toFixed(2)} / {order.rotating_bandwidth_gb} GB used
                 </p>
               )}
               {order.api_key ? (

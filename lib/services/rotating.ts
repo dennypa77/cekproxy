@@ -113,7 +113,7 @@ async function collect(
   }
 
   try {
-    const backbone = category === "residential" && proxyKind(account.proxy_subtype) === "residential";
+    const backbone = (category === "residential" || category === "mix") && proxyKind(account.proxy_subtype) === "residential";
     const source = await (backbone ? getBackboneProxies(account) : getProxies(account));
     const proxies = source
       .filter((proxy) => proxy.valid)
@@ -141,7 +141,10 @@ async function collect(
 
 async function buildPool(category?: RotatingPoolCategory, refresh = false): Promise<RotatingPool> {
   const accounts = (await db().listAccounts()).filter(
-    (account) => account.rotating_enabled && account.status !== "disabled" && (!category || kategoriAkun(account) === category),
+    (account) =>
+      account.rotating_enabled
+      && account.status !== "disabled"
+      && (!category || category === "mix" || kategoriAkun(account) === category),
   );
 
   const statuses: PoolAccountStatus[] = [];
@@ -192,7 +195,12 @@ export async function getRotatingPool(options: { fresh?: boolean; category?: Rot
 }
 
 export async function invalidateRotatingPool(): Promise<void> {
-  await Promise.all([invalidate(POOL_KEY), invalidate(POOL_KEY + ":datacenter"), invalidate(POOL_KEY + ":residential")]);
+  await Promise.all([
+    invalidate(POOL_KEY),
+    invalidate(POOL_KEY + ":datacenter"),
+    invalidate(POOL_KEY + ":residential"),
+    invalidate(POOL_KEY + ":mix"),
+  ]);
 }
 
 export function poolCountries(pool: RotatingPool): { code: string; count: number }[] {

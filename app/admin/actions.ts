@@ -521,7 +521,7 @@ const rotatingOrderSchema = z.object({
   z.object({ billing: z.literal("legacy"), expires_date: dateInputSchema }),
   z.object({
     billing: z.literal("metered"),
-    rotating_pool: z.enum(["datacenter", "residential"]),
+    rotating_pool: z.enum(["datacenter", "residential", "mix"]),
     rotating_bandwidth_gb: z.coerce.number().int().min(1).max(100_000),
     duration_days: z.coerce.number().int().min(1).max(3650),
   }),

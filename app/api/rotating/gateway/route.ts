@@ -59,7 +59,9 @@ export async function POST(request: Request) {
   }
 
   const pool = await getRotatingPool({ category: order.rotating_pool });
-  const choices = data.country ? pool.proxies.filter((proxy) => proxy.country === data.country) : pool.proxies;
+  const choices = data.country
+    ? pool.proxies.filter((proxy) => (proxy.country ?? "").toUpperCase() === data.country)
+    : pool.proxies;
   const [proxy] = pickRandom(choices, 1);
   if (!proxy) return reply({ error: "No proxy available from this pool right now" }, 503);
   const account = pool.accounts.find((item) => item.id === proxy.accountId);

@@ -48,6 +48,7 @@ export function AddRotatingOrderForm({ defaultDate, gatewayConfigured }: { defau
             <select id="rot_pool" name="rotating_pool" className={inputClass}>
               <option value="datacenter">Datacenter</option>
               <option value="residential">Residential</option>
+              <option value="mix">Mix (Datacenter + Residential)</option>
             </select>
           </div>
           <div>

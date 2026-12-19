@@ -22,7 +22,7 @@ export interface WebshareAccount {
 }
 
 export type OrderType = "static" | "rotating";
-export type RotatingPoolCategory = "datacenter" | "residential";
+export type RotatingPoolCategory = "datacenter" | "residential" | "mix";
 
 export interface Order {
   id: string;
