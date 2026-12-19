@@ -198,7 +198,7 @@ Buka `/admin` dan login dengan `ADMIN_PASSWORD`.
 
 Paket rotating memakai **pool gabungan**: sisa bandwidth dari akun-akun yang sudah dipakai customer statis bisa dijual lagi sebagai proxy rotating, tanpa server tambahan.
 
-1. **Pool Akun → kolom Pool rotating**: aktifkan akun yang boleh menyumbang proxy. Akun otomatis masuk pool dalam 4 hari terakhir periode langganan Webshare, selama masih memenuhi cadangan bandwidth yang Anda atur lewat **Edit**. Contoh: akun 250 GB dengan cadangan 200 GB berhenti menyumbang setelah pemakaian mencapai 50 GB. Kosongkan cadangan jika akun boleh dipakai sampai limitnya.
+1. **Pool Akun → kolom Pool rotating**: aktifkan akun yang boleh menyumbang proxy. Akun otomatis masuk pool ketika sisa periode langganan Webshare di bawah 7 hari dan masih memiliki sisa bandwidth (termasuk memenuhi cadangan bandwidth `rotating_reserve_gb` bila diisi lewat **Edit**). Contoh: akun 250 GB dengan cadangan 200 GB berhenti menyumbang setelah pemakaian mencapai 50 GB. Kosongkan cadangan jika akun boleh dipakai sampai mendekati limitnya.
 2. **Pesanan → Tambah pesanan rotating (pool)**: isi nomor pesanan Shopee, tanggal expired, dan **batas permintaan per menit**. Pesanan rotating tidak menempel ke satu akun, jadi tidak perlu memilih akun.
 3. Setelah tersimpan, kunci API (`dmr_...`) langsung tampil. Kirim link `https://domain-anda/pesanan/NOMORPESANAN` ke customer — halaman itu berisi kunci, alamat endpoint, contoh `curl`, dan daftar parameter.
 4. Di halaman **Kelola pesanan** rotating ada kartu **Akses rotating**: salin kunci/endpoint, ubah batas per menit, atau **Ganti kunci API** kalau kuncinya bocor (kunci lama langsung berhenti bekerja).
@@ -207,7 +207,7 @@ Batas paket rotating = **masa aktif + jumlah permintaan per menit**. Saat pesana
 
 #### Paket Rotating dengan batas bandwidth
 
-Di **Orders → Add rotating order → Bandwidth limit**, pilih pool **Datacenter** atau **Residential**, isi batas GB, dan tentukan durasinya dalam hari. Durasi dimulai saat pesanan dibuat. Gateway memilih akun sumber setiap kali pelanggan membuka koneksi baru, dari pool yang dipilih dan dalam empat hari terakhir periode Webshare. Trafik unggah dan unduh mengurangi satu saldo bandwidth untuk pesanan tersebut. Batasnya berlaku meskipun pelanggan memakai beberapa koneksi atau akun sumber yang berbeda. Bandwidth akun sumber dipakai saat ada trafik.
+Di **Orders → Add rotating order → Bandwidth limit**, pilih pool **Datacenter** atau **Residential**, isi batas GB, dan tentukan durasinya dalam hari. Durasi dimulai saat pesanan dibuat. Gateway memilih akun sumber setiap kali pelanggan membuka koneksi baru, dari pool yang dipilih dengan sisa periode Webshare di bawah 7 hari dan bandwidth masih tersedia. Trafik unggah dan unduh mengurangi satu saldo bandwidth untuk pesanan tersebut. Batasnya berlaku meskipun pelanggan memakai beberapa koneksi atau akun sumber yang berbeda. Bandwidth akun sumber dipakai saat ada trafik.
 
 Untuk menjalankan gateway secara lokal, set `ROTATING_GATEWAY_URL=http://localhost:3128`, buat `ROTATING_GATEWAY_SECRET` acak minimal 32 karakter, lalu cocokkan `ROTATING_GATEWAY_APP_URL` dengan URL Next.js lokal. Jalankan `npm run rotating:gateway` bersama Next.js. Untuk menguji trafik dengan mode demo, arahkan `ROTATING_GATEWAY_TEST_UPSTREAM_PORT` ke server proxy uji di loopback.
 
@@ -498,8 +498,8 @@ Semua endpoint diakhiri `/` dan memakai header `Authorization: Token <API_KEY>`.
 
 ### Pool rotating ([`lib/services/rotating.ts`](lib/services/rotating.ts))
 
-- Pool dibangun dari akun dengan `rotating_enabled = true` dan status bukan `disabled`, maksimal 3 akun diproses bersamaan. Akun hanya menyumbang selama 96 jam terakhir sebelum `end_date` periode langganan Webshare. Akun dilewati jika tanggal gagal dibaca atau periodenya sudah berakhir, termasuk saat pool masih ada di cache.
-- Jika akun punya **cadangan bandwidth** (`rotating_reserve_gb`), pemakaiannya dicek lebih dulu. Akun dikeluarkan dari pool bila `terpakai >= limit - cadangan`, atau bila data bandwidth-nya gagal dibaca (tidak ada asumsi diam-diam bahwa pemakaiannya 0).
+- Pool dibangun dari akun dengan `rotating_enabled = true` dan status bukan `disabled`, maksimal 3 akun diproses bersamaan. Akun hanya menyumbang ketika sisa masa aktif kurang dari 7 hari sebelum `end_date` periode langganan Webshare dan tidak sedang `throttled`. Akun dilewati jika tanggal gagal dibaca atau periodenya sudah berakhir, termasuk saat pool masih ada di cache.
+- Pemakaian bandwidth **selalu dicek** untuk semua tipe pesanan rotating. Akun dikeluarkan dari pool bila sudah mencapai limit bandwidth (dengan buffer kecil maks. 0,5 GB / 1% bila tanpa cadangan), bila `terpakai >= limit - cadangan` (`rotating_reserve_gb`), atau bila data bandwidth-nya gagal dibaca (tidak ada asumsi diam-diam bahwa pemakaiannya 0).
 - Hanya proxy berstatus `valid` yang masuk pool. Hasilnya di-cache 60 detik, dan cache langsung dibuang saat admin mengubah akun atau menyalakan/mematikan keikutsertaan pool.
 - Kunci API dibuat acak 128-bit (`dmr_` + 32 hex, lihat [`lib/api-key.ts`](lib/api-key.ts)) dan disimpan unik di tabel `orders`. Pesanan rotating tidak memakai `account_id` maupun kuota replace.
 - Validasi akses ada di [`lib/services/rotating-access.ts`](lib/services/rotating-access.ts): format kunci → pesanan rotating → aktif → belum expired → batas permintaan per menit (tabel `rate_limits`, kunci `rotating:<order_id>`, jadi batasnya berlaku lintas instance serverless).

@@ -407,10 +407,10 @@ export async function toggleAccountRotatingAction(accountId: string): Promise<Ad
   refreshAdmin();
   return ok(
     next
-      ? `Rotating enabled for "${account.label}". It joins the pool in the last 4 days of its Webshare term.`
+      ? `Rotating enabled for "${account.label}". It joins the pool when less than 7 days remain in its Webshare term and bandwidth is available.`
       : `Account "${account.label}" removed from the rotating pool.`,
     next && account.rotating_reserve_gb === null
-      ? ["Note: this account has no reserve GB yet, so it can be used up to the account limit."]
+      ? ["Note: this account has no reserve GB yet, so it can be used up to its bandwidth limit."]
       : undefined,
   );
 }

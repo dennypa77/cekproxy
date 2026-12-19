@@ -345,13 +345,22 @@ export async function getActivePlan(apiKey: string): Promise<PlanInfo> {
   return active;
 }
 
-export async function getSubscriptionPeriodEnd(apiKey: string): Promise<number> {
+export interface SubscriptionStatus {
+  expiresAt: number;
+  throttled: boolean;
+}
+
+export async function getSubscriptionStatus(apiKey: string): Promise<SubscriptionStatus> {
   const [subscription] = await transport().getSubscriptions(apiKey);
-  const end = Date.parse(subscription?.end_date ?? "");
-  if (!Number.isFinite(end)) {
+  const expiresAt = Date.parse(subscription?.end_date ?? "");
+  if (!Number.isFinite(expiresAt)) {
     throw new WebshareError("invalid_response", "Akhir periode langganan tidak valid");
   }
-  return end;
+  return { expiresAt, throttled: subscription?.throttled === true };
+}
+
+export async function getSubscriptionPeriodEnd(apiKey: string): Promise<number> {
+  return (await getSubscriptionStatus(apiKey)).expiresAt;
 }
 
 export interface ApiKeyInfo {
@@ -380,6 +389,7 @@ export interface BandwidthUsage {
   limitGb: number;
   periodStart: string;
   periodEnd: string;
+  throttled?: boolean;
 }
 
 /**
@@ -419,6 +429,7 @@ export async function getBandwidthUsage(apiKey: string): Promise<BandwidthUsage>
     limitGb: plan.bandwidth_limit,
     periodStart: gteIso,
     periodEnd: subscription.end_date,
+    throttled: subscription.throttled === true,
   };
 }
 

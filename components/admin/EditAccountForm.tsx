@@ -60,7 +60,8 @@ export function EditAccountForm({
           Enable this account for rotating
         </label>
         <p className="mt-1 text-xs text-muted">
-          The account joins the pool during the last 4 days of its Webshare subscription term.
+          The account joins the pool when less than 7 days remain in its Webshare subscription term and bandwidth is
+          still available.
         </p>
         <div className="mt-3">
           <label className={labelClass} htmlFor="edit-reserve">

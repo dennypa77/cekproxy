@@ -65,6 +65,25 @@ export interface RotatingInfo {
   bandwidthUsedBytes?: number;
 }
 
+/** Status per akun di pool rotating untuk panel admin. */
+export type AdminRotatingPoolAccount = {
+  id: string;
+  label: string;
+  proxies: number;
+  usedGb?: number;
+  limitGb?: number;
+  expiresAt?: number;
+} & (
+  | { included: true; reason: null; expiresAt: number }
+  | { included: false; reason: string }
+);
+
+export interface AdminRotatingPoolResponse {
+  totalProxies: number;
+  builtAt: string;
+  accounts: AdminRotatingPoolAccount[];
+}
+
 export interface MyIpResponse {
   ip: string | null;
   isIPv4: boolean;

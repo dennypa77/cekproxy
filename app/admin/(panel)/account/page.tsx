@@ -8,6 +8,7 @@ import {
 import { AccountBandwidth } from "@/components/admin/AccountBandwidth";
 import { AddAccountForm, BulkImportForm } from "@/components/admin/AccountForms";
 import { ActionButton } from "@/components/admin/ActionButton";
+import { RotatingPoolStatus } from "@/components/admin/RotatingPoolStatus";
 import { Badge, buttonClass, Card } from "@/components/ui";
 import { db, type AccountStatus } from "@/lib/db";
 import { maskSecret } from "@/lib/format";
@@ -29,6 +30,7 @@ export default async function AccountsPage() {
   const repo = db();
   const [accounts, orders] = await Promise.all([repo.listAccounts(), repo.listOrders()]);
   const orderByAccount = new Map(orders.filter((o) => o.account_id).map((o) => [o.account_id as string, o]));
+  const rotatingEnabledCount = accounts.filter((a) => a.rotating_enabled && a.status !== "disabled").length;
 
   return (
     <div className="space-y-6">
@@ -44,6 +46,8 @@ export default async function AccountsPage() {
           <BulkImportForm />
         </Card>
       </div>
+
+      <RotatingPoolStatus enabledCount={rotatingEnabledCount} />
 
       <Card>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

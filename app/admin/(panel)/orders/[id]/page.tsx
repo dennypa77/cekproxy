@@ -186,7 +186,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <Card>
               <h2 className="mb-1 font-semibold text-ink">Rotating access</h2>
               <p className="mb-3 text-sm text-muted">
-                Proxies are drawn from enabled accounts in the last 4 days of their Webshare subscription term.
+                Proxies are drawn from enabled accounts with less than 7 days left in their Webshare subscription term
+                and available bandwidth.
               </p>
               {order.rotating_bandwidth_gb && (
                 <p className="mb-3 text-sm text-ink">

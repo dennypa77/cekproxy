@@ -3,16 +3,19 @@ import { cached, invalidate } from "../cache";
 import { db, type RotatingPoolCategory, type WebshareAccount } from "../db";
 import { proxyKind } from "../plan-type";
 import { kategoriAkun } from "../stok-match";
-import { getSubscriptionPeriodEnd } from "../webshare";
+import { getSubscriptionStatus } from "../webshare";
 import { getBackboneProxies, getBandwidth, getProxies } from "./proxy-data";
 
 /*
- * Akun yang ditandai admin menyumbang proxy selama 4 hari terakhir
- * periode langganannya di Webshare.
+ * Akun yang ditandai admin menyumbang proxy ketika sisa masa aktif
+ * langganan Webshare-nya di bawah 7 hari dan masih memiliki sisa bandwidth.
  *
- * Pengaman bandwidth: kalau akun punya cadangan (rotating_reserve_gb), akun
- * berhenti dipakai begitu pemakaiannya melewati (limit - cadangan), supaya
- * customer statis di akun itu tidak kehabisan kuota.
+ * Pengaman bandwidth selalu aktif (untuk semua tipe order rotating):
+ * - akun yang berstatus throttled atau sudah habis kuota bandwidth-nya selalu dilewati;
+ * - kalau akun punya cadangan (rotating_reserve_gb), akun berhenti dipakai begitu
+ *   pemakaiannya melewati (limit - cadangan);
+ * - kalau tanpa cadangan, tetap disisakan buffer kecil (maks. 0.5 GB / 1%) untuk
+ *   mengantisipasi jeda cache bandwidth 5 menit dan delay statistik Webshare.
  */
 
 export interface PoolProxy {
@@ -25,10 +28,13 @@ export interface PoolProxy {
   accountLabel: string;
 }
 
-type PoolAccountStatus = {
+export type PoolAccountStatus = {
   id: string;
   label: string;
   proxies: number;
+  usedGb?: number;
+  limitGb?: number;
+  expiresAt?: number;
 } & (
   | { included: true; reason: null; expiresAt: number }
   | { included: false; reason: string }
@@ -40,41 +46,70 @@ export interface RotatingPool {
   builtAt: number;
 }
 
-const POOL_KEY = "rotating:pool:v3";
+const POOL_KEY = "rotating:pool:v4";
 const POOL_TTL = 60;
 const CONCURRENCY = 3;
-const EXPIRY_WINDOW_MS = 4 * 86_400_000;
+export const ROTATING_EXPIRY_WINDOW_DAYS = 7;
+const EXPIRY_WINDOW_MS = ROTATING_EXPIRY_WINDOW_DAYS * 86_400_000;
 
-async function collect(account: WebshareAccount, category?: RotatingPoolCategory): Promise<{ status: PoolAccountStatus; proxies: PoolProxy[] }> {
+async function collect(
+  account: WebshareAccount,
+  category?: RotatingPoolCategory,
+  refresh = false,
+): Promise<{ status: PoolAccountStatus; proxies: PoolProxy[] }> {
   const base = { id: account.id, label: account.label };
 
-  function skip(reason: string) {
-    return { status: { ...base, included: false as const, proxies: 0, reason }, proxies: [] };
+  function skip(reason: string, extra?: { usedGb?: number; limitGb?: number; expiresAt?: number }) {
+    return { status: { ...base, ...extra, included: false as const, proxies: 0, reason }, proxies: [] };
   }
 
   let expiresAt: number;
+  let throttled: boolean;
   try {
-    expiresAt = await getSubscriptionPeriodEnd(account.api_key);
+    const sub = await getSubscriptionStatus(account.api_key);
+    expiresAt = sub.expiresAt;
+    throttled = sub.throttled;
   } catch (error) {
     console.error("[rotating] akhir periode langganan tidak terbaca", account.label, error);
     return skip("could not read subscription expiry");
   }
 
   const remaining = expiresAt - Date.now();
-  if (remaining <= 0) return skip("subscription period ended");
-  if (remaining > EXPIRY_WINDOW_MS) return skip("more than 4 days left in subscription");
+  if (remaining <= 0) return skip("subscription period ended", { expiresAt });
+  if (remaining >= EXPIRY_WINDOW_MS) return skip("7 or more days left in subscription", { expiresAt });
+  if (throttled) return skip("bandwidth limit reached (throttled)", { expiresAt });
 
-  if (account.rotating_reserve_gb !== null || category) {
-    try {
-      const { usage } = await getBandwidth(account);
-      const budget = usage.limitGb > 0 ? usage.limitGb - (account.rotating_reserve_gb ?? 0) : Infinity;
-      if (usage.usedGb >= budget) {
-        return skip("bandwidth reserve reached");
-      }
-    } catch (error) {
-      console.error("[rotating] bandwidth tidak terbaca", account.label, error);
-      return skip("could not read bandwidth");
+  let usedGb: number;
+  let limitGb: number;
+  try {
+    const { usage } = await getBandwidth(account, { refresh });
+    usedGb = usage.usedGb;
+    limitGb = usage.limitGb;
+
+    if (usage.throttled) {
+      return skip("bandwidth limit reached (throttled)", { usedGb, limitGb, expiresAt });
     }
+
+    if (usage.limitGb > 0) {
+      const reserve = account.rotating_reserve_gb ?? 0;
+      if (usage.usedGb >= usage.limitGb) {
+        return skip("bandwidth limit reached", { usedGb, limitGb, expiresAt });
+      }
+      if (reserve > 0) {
+        const budget = usage.limitGb - reserve;
+        if (usage.usedGb >= budget) {
+          return skip("bandwidth reserve reached", { usedGb, limitGb, expiresAt });
+        }
+      } else {
+        const safetyBuffer = Math.min(0.5, usage.limitGb * 0.01);
+        if (usage.usedGb >= usage.limitGb - safetyBuffer) {
+          return skip("bandwidth limit reached", { usedGb, limitGb, expiresAt });
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[rotating] bandwidth tidak terbaca", account.label, error);
+    return skip("could not read bandwidth", { expiresAt });
   }
 
   try {
@@ -91,14 +126,20 @@ async function collect(account: WebshareAccount, category?: RotatingPoolCategory
         accountId: account.id,
         accountLabel: account.label,
       }));
-    return { status: { ...base, included: true, proxies: proxies.length, reason: null, expiresAt }, proxies };
+    if (proxies.length === 0) {
+      return skip("no valid proxies", { usedGb, limitGb, expiresAt });
+    }
+    return {
+      status: { ...base, included: true, proxies: proxies.length, reason: null, expiresAt, usedGb, limitGb },
+      proxies,
+    };
   } catch (error) {
     console.error("[rotating] daftar proxy gagal", account.label, error);
-    return skip("failed to load proxy list");
+    return skip("failed to load proxy list", { usedGb, limitGb, expiresAt });
   }
 }
 
-async function buildPool(category?: RotatingPoolCategory): Promise<RotatingPool> {
+async function buildPool(category?: RotatingPoolCategory, refresh = false): Promise<RotatingPool> {
   const accounts = (await db().listAccounts()).filter(
     (account) => account.rotating_enabled && account.status !== "disabled" && (!category || kategoriAkun(account) === category),
   );
@@ -110,7 +151,7 @@ async function buildPool(category?: RotatingPoolCategory): Promise<RotatingPool>
   async function worker() {
     while (cursor < accounts.length) {
       const account = accounts[cursor++];
-      const result = await collect(account, category);
+      const result = await collect(account, category, refresh);
       statuses.push(result.status);
       proxies.push(...result.proxies);
     }
@@ -124,13 +165,27 @@ async function buildPool(category?: RotatingPoolCategory): Promise<RotatingPool>
 export async function getRotatingPool(options: { fresh?: boolean; category?: RotatingPoolCategory | null } = {}): Promise<RotatingPool> {
   const category = options.category ?? undefined;
   const key = category ? POOL_KEY + ":" + category : POOL_KEY;
-  const { value: pool } = await cached(key, POOL_TTL, () => buildPool(category), options.fresh ? { maxAgeSeconds: 5 } : {});
+  const { value: pool } = await cached(
+    key,
+    POOL_TTL,
+    () => buildPool(category, Boolean(options.fresh)),
+    options.fresh ? { maxAgeSeconds: 5 } : {},
+  );
   const now = Date.now();
   const expired = new Set<string>();
   const accounts = pool.accounts.map((account): PoolAccountStatus => {
     if (!account.included || account.expiresAt > now) return account;
     expired.add(account.id);
-    return { id: account.id, label: account.label, included: false, proxies: 0, reason: "subscription period ended" };
+    return {
+      id: account.id,
+      label: account.label,
+      proxies: 0,
+      usedGb: account.usedGb,
+      limitGb: account.limitGb,
+      expiresAt: account.expiresAt,
+      included: false,
+      reason: "subscription period ended",
+    };
   });
   if (expired.size === 0) return pool;
   return { ...pool, accounts, proxies: pool.proxies.filter((proxy) => !expired.has(proxy.accountId)) };
