@@ -16,22 +16,22 @@ import {
   labelBandwidth,
   labelDurasi,
   MASA_AKTIF_HARI,
-  PAKET_ROTATING,
   rupiah,
-  SEMUA_PAKET,
   usd,
   usdPerHari,
   usdPerIp,
+  type PricingCatalog,
 } from "@/lib/pricing";
 import { listPerpanjang, sapuInvoiceKedaluwarsa } from "@/lib/services/invoice";
+import { getCatalog } from "@/lib/services/pricing";
 import { daftarChannel, metodeTripay } from "@/lib/tripay";
 
 export const dynamic = "force-dynamic";
 
 
-function barisPaket(k: Kamus): PaketRow[] {
+function barisPaket(k: Kamus, catalog: PricingCatalog): PaketRow[] {
   return [
-  ...SEMUA_PAKET.map((paket) => ({
+  ...catalog.semuaPaket.map((paket) => ({
     sku: paket.sku,
     kategoriId: paket.kategoriId,
     kategoriNama: paket.kategoriNama,
@@ -46,7 +46,7 @@ function barisPaket(k: Kamus): PaketRow[] {
     populer: Boolean(paket.populer),
     hargaRp: paket.hargaRp,
   })),
-  ...PAKET_ROTATING.map((paket) => ({
+  ...catalog.paketRotating.map((paket) => ({
     sku: paket.sku,
     kategoriId: paket.kategoriId,
     kategoriNama: paket.kategoriNama,
@@ -88,10 +88,11 @@ export default async function BeliPage({ searchParams }: { searchParams: Promise
   // Daftar channel Tripay diambil barengan, dan tidak pernah menggagalkan
   // halaman: kalau gateway bermasalah, pilihan otomatisnya saja yang hilang
   // dan checkout manual tetap berjalan seperti biasa.
-  const [perpanjang, invoices, channel] = await Promise.all([
+  const [perpanjang, invoices, channel, catalog] = await Promise.all([
     listPerpanjang(customer.id),
     db().listInvoicesByCustomer(customer.id),
     daftarChannel(),
+    getCatalog(),
   ]);
 
   const aktif = invoices.filter((invoice) => INVOICE_AKTIF.includes(invoice.status));
@@ -138,7 +139,7 @@ export default async function BeliPage({ searchParams }: { searchParams: Promise
       )}
 
       <BuyCatalog
-        paket={barisPaket(k)}
+        paket={barisPaket(k, catalog)}
         metode={[
           ...channel.map((c) => ({
             kode: metodeTripay(c.kode),

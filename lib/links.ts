@@ -123,3 +123,46 @@ export function pesanSerahTerima(input: {
 
   return baris.join("\n");
 }
+
+/**
+ * Pesan penawaran perpanjangan siap tempel (Shopee / WhatsApp).
+ * Ditulis tanpa "https://" agar aman dikirim lewat chat Shopee maupun WA.
+ */
+export function pesanPerpanjangan(input: {
+  host: string;
+  orderNo: string;
+  namaCustomer?: string | null;
+  planName: string;
+  specLabel: string;
+  durationDays: number;
+  priceRp: number | null;
+  expiresLabel: string;
+  rotating: boolean;
+}): string {
+  const sapaan = input.namaCustomer ? `Halo kak ${input.namaCustomer} 👋` : "Halo kak 👋";
+  const hargaBaris =
+    input.priceRp && input.priceRp > 0
+      ? `• Harga perpanjangan: Rp${new Intl.NumberFormat("id-ID").format(input.priceRp)} (bebas biaya admin)`
+      : "• Harga perpanjangan: -";
+  const lanjutan = input.rotating
+    ? `Setelah pembayaran terkonfirmasi, masa aktif langsung kami perpanjang ${input.durationDays} hari dan API key tetap sama seperti sebelumnya.`
+    : `Setelah pembayaran terkonfirmasi, masa aktif langsung kami perpanjang ${input.durationDays} hari — akun & daftar proxy tetap sama seperti sebelumnya (tidak perlu setting ulang).`;
+
+  return [
+    sapaan,
+    "",
+    `Berikut detail perpanjangan proxy untuk pesanan ${input.orderNo}:`,
+    "",
+    `• Paket: ${input.planName}`,
+    `• Spesifikasi: ${input.specLabel}`,
+    `• Durasi aktif: ${input.durationDays} hari`,
+    `• Masa aktif saat ini s/d: ${input.expiresLabel}`,
+    hargaBaris,
+    "",
+    lanjutan,
+    "Kalau ingin langsung diproses perpanjangannya, tinggal konfirmasi lewat chat ini ya kak 🙌",
+    "",
+    `Cek status pesanan: ${input.host}/orders/${input.orderNo}`,
+    "Terima kasih kak 🙏 — dmproxy",
+  ].join("\n");
+}

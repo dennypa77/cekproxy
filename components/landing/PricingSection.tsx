@@ -10,15 +10,14 @@ import { bahasaSekarang, kamus } from "@/lib/kamus";
 import { waOrderGeneralLink } from "@/lib/links";
 import { negaraTersedia } from "@/lib/locations";
 import {
-  KATEGORI_HARGA,
   labelBandwidth,
   MASA_AKTIF_HARI,
-  PAKET_ROTATING,
   rupiah,
   usd,
   usdPerHari,
   usdPerIp,
 } from "@/lib/pricing";
+import { getCatalog } from "@/lib/services/pricing";
 
 const CELL = "px-1 py-3 min-[360px]:px-1.5 sm:px-5 sm:py-3.5";
 const RATE = "hidden whitespace-nowrap sm:table-cell";
@@ -93,11 +92,11 @@ function PricingRow({
 }
 
 export async function PricingSection() {
-  const [k, bahasa] = await Promise.all([kamus(), bahasaSekarang()]);
+  const [k, bahasa, catalog] = await Promise.all([kamus(), bahasaSekarang(), getCatalog()]);
   const { harga } = k;
   const countryNames = new Intl.DisplayNames([bahasa], { type: "region" });
   const duration = new Intl.NumberFormat(bahasa, { style: "unit", unit: "day", unitDisplay: "long" });
-  const rotatingPools = Array.from(Map.groupBy(PAKET_ROTATING, (paket) => paket.kategoriId));
+  const rotatingPools = Array.from(Map.groupBy(catalog.paketRotating, (paket) => paket.kategoriId));
 
   function columns(rotating: boolean) {
     return (
@@ -128,7 +127,7 @@ export async function PricingSection() {
     );
   }
 
-  const tabs: PricingTab[] = KATEGORI_HARGA.map((kategori) => ({
+  const tabs: PricingTab[] = catalog.kategoriHarga.map((kategori) => ({
     id: kategori.id,
     label: kategori.nama,
     icon: kategori.id === "datacenter" ? <ServerIcon className="size-4" /> : <ShopIcon className="size-4" />,

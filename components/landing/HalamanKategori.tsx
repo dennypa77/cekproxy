@@ -8,7 +8,8 @@ import { Badge, buttonClass } from "@/components/ui";
 import { jalur } from "@/lib/i18n";
 import { bahasaSekarang, kamus } from "@/lib/kamus";
 import { waOrderGeneralLink } from "@/lib/links";
-import { IDR_PER_USD, KATEGORI_HARGA, SEMUA_PAKET } from "@/lib/pricing";
+import { IDR_PER_USD } from "@/lib/pricing";
+import { getCatalog } from "@/lib/services/pricing";
 import { siteUrl } from "@/lib/site";
 
 /**
@@ -29,12 +30,11 @@ export async function HalamanKategori({
   /** Halaman kategori lain yang ditautkan di bawah tabel harga. */
   lintasKe: string;
 }) {
-  const k = await kamus();
-  const bahasa = await bahasaSekarang();
+  const [k, bahasa, catalog] = await Promise.all([kamus(), bahasaSekarang(), getCatalog()]);
   const s = k.seo[kategoriId];
-  const kategori = KATEGORI_HARGA.find((item) => item.id === kategoriId)!;
+  const kategori = catalog.kategoriHarga.find((item) => item.id === kategoriId)!;
 
-  const harga = SEMUA_PAKET.filter((p) => p.kategoriId === kategoriId).map((p) =>
+  const harga = catalog.semuaPaket.filter((p) => p.kategoriId === kategoriId).map((p) =>
     Math.round(p.hargaRp / IDR_PER_USD),
   );
 

@@ -5,6 +5,7 @@ import { METODE_LABEL, type MetodeBayar } from "../payment";
 import { INVOICE_AKTIF } from "../invoice-status";
 import { proxyKind } from "../plan-type";
 import { findItem, findPaket, MASA_AKTIF_HARI, PAKET_ROTATING, SEMUA_PAKET } from "../pricing";
+import { getCatalog } from "./pricing";
 
 /** Invoice yang belum dibayar hangus setelah ini. */
 export const INVOICE_TTL_JAM = 24;
@@ -85,8 +86,9 @@ export interface PaketUntukInvoice {
  * Harga TIDAK PERNAH datang dari form: form hanya mengirim SKU, sisanya
  * dibaca ulang di sini supaya nominal tidak bisa dikarang dari browser.
  */
-export function paketUntukInvoice(sku: string): PaketUntukInvoice | null {
-  const item = findItem(sku);
+export async function paketUntukInvoice(sku: string): Promise<PaketUntukInvoice | null> {
+  const catalog = await getCatalog();
+  const item = catalog.findItem(sku) ?? findItem(sku);
   if (!item) return null;
   return {
     produk: item.produk,

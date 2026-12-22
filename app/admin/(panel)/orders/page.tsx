@@ -4,11 +4,13 @@ import { AddOrderForm } from "@/components/admin/OrderForms";
 import { SearchIcon } from "@/components/icons";
 import { Badge, Button, buttonClass, Card, cn, inputClass } from "@/components/ui";
 import { db } from "@/lib/db";
-import { getRotatingGatewayConfig } from "@/lib/env";
+import { checkoutEnabled, getRotatingGatewayConfig } from "@/lib/env";
 import { daysLeft, formatDateTime, jakartaDateInput } from "@/lib/format";
 import { customerPath } from "@/lib/links";
 import { normalizeOrderNo } from "@/lib/order-no";
 import { matchesFilter, ORDER_FILTERS, orderState, type OrderFilter } from "@/lib/order-status";
+import { rupiah } from "@/lib/pricing";
+import { getCatalog, resolveOrderPlan } from "@/lib/services/pricing";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata = { title: "Orders" };
@@ -27,9 +29,20 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const filter = (ORDER_FILTERS.some((f) => f.value === params.filter) ? params.filter : "semua") as OrderFilter;
 
   const repo = db();
-  const [orders, accounts, customers] = await Promise.all([repo.listOrders(), repo.listAccounts(), repo.listCustomers()]);
+  const [orders, accounts, customers, catalog, invoices] = await Promise.all([
+    repo.listOrders(),
+    repo.listAccounts(),
+    repo.listCustomers(),
+    getCatalog(),
+    checkoutEnabled() ? repo.listInvoices() : Promise.resolve([]),
+  ]);
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const customerById = new Map(customers.map((c) => [c.id, c]));
+  const invoiceSkuByOrder = new Map(
+    invoices
+      .filter((inv) => inv.order_id && inv.status === "disetujui")
+      .map((inv) => [inv.order_id as string, inv.paket_sku]),
+  );
   const now = Date.now();
 
   const needle = q.toLowerCase();
@@ -104,12 +117,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <p className="rounded-lg bg-paper p-3 text-sm text-muted">No matching orders.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm">
+            <table className="w-full min-w-[1120px] text-left text-sm">
               <thead className="border-b border-line text-xs text-muted uppercase">
                 <tr>
                   <th className="py-2 pr-3 font-medium">Order No.</th>
                   <th className="py-2 pr-3 font-medium">Customer</th>
                   <th className="py-2 pr-3 font-medium">Account</th>
+                  <th className="py-2 pr-3 font-medium">Plan &amp; Price</th>
                   <th className="py-2 pr-3 font-medium">Customer account</th>
                   <th className="py-2 pr-3 font-medium">Expires</th>
                   <th className="py-2 pr-3 font-medium">Replace / Limit</th>
@@ -124,6 +138,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   const account = order.account_id ? accountById.get(order.account_id) : undefined;
                   const rotating = order.order_type === "rotating";
                   const pemilik = order.customer_id ? customerById.get(order.customer_id) : undefined;
+                  const plan = resolveOrderPlan(order, account, catalog, invoiceSkuByOrder.get(order.id));
                   return (
                     <tr key={order.id}>
                       <td className="py-2.5 pr-3 font-mono">
@@ -145,6 +160,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                         ) : (
                           <span className="text-bad">Not linked</span>
                         )}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span className="font-medium text-ink">{plan.name}</span>
+                        <span className="block text-xs text-muted">
+                          {plan.priceRp ? `${rupiah(plan.priceRp)} / ${plan.durationDays}d` : plan.specLabel}
+                        </span>
                       </td>
                       <td className="py-2.5 pr-3">
                         {pemilik ? (

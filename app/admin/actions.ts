@@ -15,8 +15,10 @@ import { generateTempPassword, hashPassword } from "@/lib/password";
 import { normalizeWaNumber, WA_NUMBER_PATTERN } from "@/lib/wa-number";
 import { orderNoSchema } from "@/lib/order-no";
 import { planLabel } from "@/lib/plan-type";
+import { DEFAULT_PRICE_BY_SKU } from "@/lib/pricing";
 import type { AdminActionState } from "@/lib/public-types";
 import { hitRateLimit } from "@/lib/rate-limit";
+import { invalidatePricingCache } from "@/lib/services/pricing";
 import { invalidateRotatingPool } from "@/lib/services/rotating";
 import { checkAdminPassword, createAdminSession, destroyAdminSession, isAdmin } from "@/lib/session";
 import { siteHost } from "@/lib/site";
@@ -1093,4 +1095,64 @@ export async function expireInvoiceAction(invoiceId: string): Promise<AdminActio
 
   refreshAdmin();
   return ok("Invoice marked as expired.");
+}
+
+// ---------------------------------------------------------------------------
+// Product pricing
+// ---------------------------------------------------------------------------
+
+export async function saveProductPricesAction(formData: FormData): Promise<AdminActionState> {
+  const denied = await guard();
+  if (denied) return denied;
+
+  const updates: { sku: string; harga_rp: number }[] = [];
+  const deletes: string[] = [];
+
+  for (const [sku, defaultPrice] of DEFAULT_PRICE_BY_SKU.entries()) {
+    const raw = formData.get(`price:${sku}`);
+    if (typeof raw !== "string") continue;
+    const cleaned = raw.replace(/[.,\s]/g, "");
+    const value = Number(cleaned);
+    if (!Number.isInteger(value) || value < 1_000 || value > 1_000_000_000) {
+      return fail(`Invalid price for ${sku}. Enter a whole number between Rp1.000 and Rp1.000.000.000.`);
+    }
+    if (value === defaultPrice) {
+      deletes.push(sku);
+    } else {
+      updates.push({ sku, harga_rp: value });
+    }
+  }
+
+  try {
+    await db().savePriceOverrides(updates, deletes);
+  } catch (error) {
+    if (error instanceof DbError && (error.message.includes("42P01") || error.message.includes("PGRST205"))) {
+      return fail("Table product_prices does not exist yet. Run supabase/migrations/0013_product_prices.sql in Supabase first.");
+    }
+    return fail(describeDb(error));
+  }
+
+  invalidatePricingCache();
+  revalidatePath("/", "layout");
+  refreshAdmin();
+  return ok(`Prices saved (${updates.length} custom, ${deletes.length} default).`);
+}
+
+export async function resetProductPricesAction(): Promise<AdminActionState> {
+  const denied = await guard();
+  if (denied) return denied;
+
+  try {
+    await db().savePriceOverrides([], [...DEFAULT_PRICE_BY_SKU.keys()]);
+  } catch (error) {
+    if (error instanceof DbError && (error.message.includes("42P01") || error.message.includes("PGRST205"))) {
+      return fail("Table product_prices does not exist yet. Run supabase/migrations/0013_product_prices.sql in Supabase first.");
+    }
+    return fail(describeDb(error));
+  }
+
+  invalidatePricingCache();
+  revalidatePath("/", "layout");
+  refreshAdmin();
+  return ok("All product prices reset to defaults.");
 }

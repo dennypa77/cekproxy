@@ -19,15 +19,19 @@ import { ActionButton } from "@/components/admin/ActionButton";
 import { ClaimCodeCard } from "@/components/admin/ClaimCodeCard";
 import { HandoverMessage } from "@/components/admin/HandoverMessage";
 import { CredentialsForm, EditOrderForm, ExtendOrderForm, LinkAccountForm } from "@/components/admin/OrderForms";
+import { RenewalMessage, type RenewalPlanOption } from "@/components/admin/RenewalMessage";
 import { RotatingOrderCard } from "@/components/admin/RotatingOrderCard";
 import { ChevronLeftIcon } from "@/components/icons";
 import { Badge, buttonClass, Card } from "@/components/ui";
 import { db } from "@/lib/db";
-import { countryFlag, daysLeft, formatDateTime, jakartaDateInput } from "@/lib/format";
+import { checkoutEnabled } from "@/lib/env";
+import { countryFlag, daysLeft, formatDate, formatDateTime, jakartaDateInput } from "@/lib/format";
 import { customerPath } from "@/lib/links";
 import { siteHost } from "@/lib/site";
 import { orderState } from "@/lib/order-status";
 import { KIND_TONE, planLabel, proxyKind } from "@/lib/plan-type";
+import { labelBandwidth, MASA_AKTIF_HARI, namaPaketRotating, rupiah } from "@/lib/pricing";
+import { getCatalog, resolveOrderPlan } from "@/lib/services/pricing";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata = { title: "Manage Order" };
@@ -52,12 +56,36 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const order = await repo.getOrder(id);
   if (!order) notFound();
 
-  const [account, accounts, logs, pemilik] = await Promise.all([
+  const [account, accounts, logs, pemilik, catalog, invoices] = await Promise.all([
     order.account_id ? repo.getAccount(order.account_id) : Promise.resolve(null),
     repo.listAccounts(),
     repo.listReplaceLogs(order.id, 100),
     order.customer_id ? repo.getCustomer(order.customer_id) : Promise.resolve(null),
+    getCatalog(),
+    checkoutEnabled() ? repo.listInvoices() : Promise.resolve([]),
   ]);
+  const invoiceSku =
+    invoices.find((inv) => inv.order_id === order.id && inv.status === "disetujui")?.paket_sku ?? null;
+  const plan = resolveOrderPlan(order, account, catalog, invoiceSku);
+  const renewalOptions: RenewalPlanOption[] = [
+    ...catalog.semuaPaket.map((p) => ({
+      sku: p.sku,
+      name: `${p.kategoriNama} ${p.ip} IP · ${labelBandwidth(p.bandwidthGb)}`,
+      specLabel: `${p.ip} IP · Bandwidth ${labelBandwidth(p.bandwidthGb)}`,
+      durationDays: MASA_AKTIF_HARI,
+      priceRp: p.hargaRp,
+      rotating: false,
+    })),
+    ...catalog.paketRotating.map((p) => ({
+      sku: p.sku,
+      name: namaPaketRotating(p),
+      specLabel: `${p.kategoriNama} Rotating Pool · ${p.hari} hari`,
+      durationDays: p.hari,
+      priceRp: p.hargaRp,
+      rotating: true,
+    })),
+  ];
+  const waNumber = pemilik?.wa_number ?? order.wa_number ?? null;
   const available = accounts
     .filter((a) => a.status === "available")
     .map((a) => ({ id: a.id, label: a.label, email: a.email }));
@@ -94,6 +122,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               {rotating
                 ? `Request limit: ${order.rate_per_minute}/min`
                 : `Replace: ${order.replace_used} / ${order.replace_quota}`}
+            </p>
+            <p className="mt-1 text-sm text-ink">
+              Plan: <b>{plan.name}</b>
+              {plan.priceRp ? (
+                <span className="ml-1.5 font-semibold text-brand-deep">
+                  ({rupiah(plan.priceRp)} / {plan.durationDays} days)
+                </span>
+              ) : (
+                <span className="ml-1.5 text-xs text-muted">({plan.specLabel})</span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -181,6 +219,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <h2 className="mb-3 font-semibold text-ink">Extend</h2>
             <ExtendOrderForm action={extendOrderAction.bind(null, order.id)} />
           </Card>
+
+          <RenewalMessage
+            host={siteHost()}
+            orderNo={order.shopee_order_no}
+            namaCustomer={order.nama_customer}
+            expiresLabel={formatDate(order.expires_at)}
+            waNumber={waNumber}
+            detected={plan}
+            options={renewalOptions}
+          />
 
           {rotating ? (
             <Card>

@@ -273,3 +273,106 @@ export function findItem(sku: string): ItemBeli | null {
 
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// Katalog dinamis dengan override harga dari admin
+// ---------------------------------------------------------------------------
+
+export interface PricingCatalog {
+  kategoriHarga: KategoriHarga[];
+  semuaPaket: PaketLengkap[];
+  paketRotating: PaketRotating[];
+  overrides: Record<string, number>;
+  findPaket: (sku: string) => PaketLengkap | null;
+  findPaketRotating: (sku: string) => PaketRotating | null;
+  findItem: (sku: string) => ItemBeli | null;
+}
+
+/** Bangun katalog lengkap dengan harga override (tetap murni, tanpa I/O). */
+export function buildCatalog(overrides: Record<string, number> = {}): PricingCatalog {
+  const priceFor = (sku: string, fallback: number) => {
+    const custom = overrides[sku];
+    return typeof custom === "number" && Number.isFinite(custom) && custom >= 1_000 ? Math.round(custom) : fallback;
+  };
+
+  const kategoriHarga: KategoriHarga[] = KATEGORI_HARGA.map((kategori) => ({
+    ...kategori,
+    grup: kategori.grup.map((grup) => ({
+      ...grup,
+      paket: grup.paket.map((paket) => ({
+        ...paket,
+        hargaRp: priceFor(paket.sku, paket.hargaRp),
+      })),
+    })),
+  }));
+
+  const semuaPaket: PaketLengkap[] = kategoriHarga.flatMap((kategori) =>
+    kategori.grup.flatMap((grup) =>
+      grup.paket.map((paket) => ({
+        ...paket,
+        kategoriId: kategori.id,
+        kategoriNama: kategori.nama,
+        grupLabel: grup.label,
+      })),
+    ),
+  );
+
+  const paketRotating: PaketRotating[] = PAKET_ROTATING.map((paket) => ({
+    ...paket,
+    hargaRp: priceFor(paket.sku, paket.hargaRp),
+  }));
+
+  const paketMap = new Map(semuaPaket.map((p) => [p.sku, p]));
+  const rotMap = new Map(paketRotating.map((p) => [p.sku, p]));
+
+  const findPaketDynamic = (sku: string) => paketMap.get(sku.trim().toLowerCase()) ?? null;
+  const findRotDynamic = (sku: string) => rotMap.get(sku.trim().toLowerCase()) ?? null;
+
+  const findItemDynamic = (sku: string): ItemBeli | null => {
+    const statis = findPaketDynamic(sku);
+    if (statis) {
+      return {
+        produk: "statis",
+        sku: statis.sku,
+        nama: `${statis.kategoriNama} ${statis.ip} IP · ${labelBandwidth(statis.bandwidthGb)}`,
+        kategoriId: statis.kategoriId,
+        ip: statis.ip,
+        bandwidthGb: statis.bandwidthGb,
+        masaAktifHari: MASA_AKTIF_HARI,
+        hargaRp: statis.hargaRp,
+        ratePerMinute: null,
+      };
+    }
+    const rotating = findRotDynamic(sku);
+    if (rotating) {
+      return {
+        produk: "rotating",
+        sku: rotating.sku,
+        nama: namaPaketRotating(rotating),
+        kategoriId: rotating.kategoriId,
+        ip: 0,
+        bandwidthGb: 0,
+        masaAktifHari: rotating.hari,
+        hargaRp: rotating.hargaRp,
+        ratePerMinute: ROTATING_RATE_PER_MINUTE,
+      };
+    }
+    return null;
+  };
+
+  return {
+    kategoriHarga,
+    semuaPaket,
+    paketRotating,
+    overrides,
+    findPaket: findPaketDynamic,
+    findPaketRotating: findRotDynamic,
+    findItem: findItemDynamic,
+  };
+}
+
+/** Semua SKU yang sah beserta harga bawaannya (untuk validasi halaman admin). */
+export const DEFAULT_PRICE_BY_SKU: ReadonlyMap<string, number> = new Map([
+  ...SEMUA_PAKET.map((p) => [p.sku, p.hargaRp] as const),
+  ...PAKET_ROTATING.map((p) => [p.sku, p.hargaRp] as const),
+]);

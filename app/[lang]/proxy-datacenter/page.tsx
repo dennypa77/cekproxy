@@ -3,6 +3,8 @@ import { HalamanKategori } from "@/components/landing/HalamanKategori";
 import { kamus } from "@/lib/kamus";
 import { alternatesDuaBahasa, bahasaDari } from "@/lib/seo";
 
+export const dynamic = "force-dynamic";
+
 export default function DatacenterProxyPage() {
   return <HalamanKategori kategoriId="datacenter" tone="yellow" lintasKe="/proxy-residential" />;
 }

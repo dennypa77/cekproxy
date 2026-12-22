@@ -404,4 +404,8 @@ export interface Repo {
   cacheGet<T>(key: string): Promise<T | null>;
   cacheSet(key: string, value: unknown, ttlSeconds: number): Promise<void>;
   cacheDelete(key: string): Promise<void>;
+
+  /** Override harga per SKU yang diatur admin (kosong = pakai bawaan lib/pricing.ts). */
+  listPriceOverrides(): Promise<Record<string, number>>;
+  savePriceOverrides(updates: { sku: string; harga_rp: number }[], deletes: string[]): Promise<void>;
 }

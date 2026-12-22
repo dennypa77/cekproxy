@@ -26,6 +26,7 @@ interface MemoryState {
   rate: Map<string, { count: number; expiresAt: number }>;
   cache: Map<string, { value: unknown; expiresAt: number }>;
   rotatingMeter?: Map<string, { orderId: string; granted: number; closed: boolean }>;
+  priceOverrides?: Map<string, number>;
 }
 
 const DAY = 86_400_000;
@@ -788,6 +789,17 @@ ${catatanBersih}` : note,
     },
     async cacheDelete(key) {
       state().cache.delete(key);
+    },
+
+    async listPriceOverrides() {
+      const map = state().priceOverrides;
+      return map ? Object.fromEntries(map.entries()) : {};
+    },
+    async savePriceOverrides(updates, deletes) {
+      const s = state();
+      s.priceOverrides ??= new Map();
+      for (const u of updates) s.priceOverrides.set(u.sku, u.harga_rp);
+      for (const sku of deletes) s.priceOverrides.delete(sku);
     },
   };
 }

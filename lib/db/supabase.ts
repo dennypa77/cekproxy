@@ -356,5 +356,32 @@ export function createSupabaseRepo(url: string, serviceRoleKey: string): Repo {
     async cacheDelete(key) {
       check(await sb.from("cache_entries").delete().eq("key", key));
     },
+
+    async listPriceOverrides() {
+      const res = await sb.from("product_prices").select("sku, harga_rp");
+      if (res.error) {
+        // Sebelum migrasi 0013 dijalankan, tetap pakai harga bawaan tanpa error.
+        if (res.error.code === "42P01" || res.error.code === "PGRST205") return {};
+        throw toDbError(res.error);
+      }
+      const map: Record<string, number> = {};
+      for (const row of (res.data as { sku: string; harga_rp: number }[] | null) ?? []) {
+        if (row.sku && Number.isFinite(Number(row.harga_rp))) map[row.sku] = Number(row.harga_rp);
+      }
+      return map;
+    },
+    async savePriceOverrides(updates, deletes) {
+      if (updates.length > 0) {
+        const now = new Date().toISOString();
+        check(
+          await sb
+            .from("product_prices")
+            .upsert(updates.map((u) => ({ sku: u.sku, harga_rp: u.harga_rp, updated_at: now }))),
+        );
+      }
+      if (deletes.length > 0) {
+        check(await sb.from("product_prices").delete().in("sku", deletes));
+      }
+    },
   };
 }

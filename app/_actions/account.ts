@@ -360,7 +360,7 @@ export async function createInvoiceAction(formData: FormData): Promise<AdminActi
   if (!parsed.success) return fail(firstIssue(k, parsed.error));
 
   // Harga TIDAK diambil dari form — hanya SKU-nya yang dipercaya.
-  const paket = paketUntukInvoice(parsed.data.sku);
+  const paket = await paketUntukInvoice(parsed.data.sku);
   if (!paket) return fail(k.kesalahan.paketHilang);
 
   // Metode yang tidak terkonfigurasi tidak bisa dipakai sama sekali. Dua

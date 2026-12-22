@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/account", label: "Account Pool" },
   { href: "/admin/orders", label: "Orders" },
+  { href: "/admin/pricing", label: "Pricing" },
   { href: "/admin/proxy", label: "All Proxies" },
   { href: "/admin/customer", label: "Customers" },
   { href: "/admin/followup", label: "Follow-up" },
