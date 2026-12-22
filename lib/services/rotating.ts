@@ -1,6 +1,8 @@
 import "server-only";
+import { request as httpRequest } from "node:http";
 import { cached, invalidate } from "../cache";
 import { db, type RotatingPoolCategory, type WebshareAccount } from "../db";
+import { isTestMode } from "../env";
 import { proxyKind } from "../plan-type";
 import { kategoriAkun } from "../stok-match";
 import { getSubscriptionStatus } from "../webshare";
@@ -46,11 +48,80 @@ export interface RotatingPool {
   builtAt: number;
 }
 
-const POOL_KEY = "rotating:pool:v4";
+const POOL_KEY = "rotating:pool:v5";
 const POOL_TTL = 60;
+const HEALTH_TTL = 5 * 60;
+const PROBE_TIMEOUT_MS = 5_000;
 const CONCURRENCY = 3;
 export const ROTATING_EXPIRY_WINDOW_DAYS = 7;
 const EXPIRY_WINDOW_MS = ROTATING_EXPIRY_WINDOW_DAYS * 86_400_000;
+
+type ProbeResult = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Uji langsung 1 koneksi ringan lewat proxy akun ke endpoint 204 Cloudflare.
+ * Webshare kadang melaporkan kuota API masih tersedia & throttled=false padahal
+ * server proxy-nya sudah membalas HTTP 402 (bandwidthlimit).
+ */
+function probeProxy(proxy: PoolProxy): Promise<ProbeResult> {
+  if (isTestMode()) return Promise.resolve({ ok: true });
+  const username = proxy.ip === "p.webshare.io" ? `${proxy.username}-rotate` : proxy.username;
+  const auth = "Basic " + Buffer.from(`${username}:${proxy.password}`).toString("base64");
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: ProbeResult) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    const req = httpRequest(
+      {
+        hostname: proxy.ip,
+        port: proxy.port,
+        method: "GET",
+        path: "http://cp.cloudflare.com/generate_204",
+        headers: {
+          host: "cp.cloudflare.com",
+          "proxy-authorization": auth,
+          connection: "close",
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const reasonHeader = String(res.headers["x-webshare-reason"] ?? "").toLowerCase();
+        res.destroy();
+        if (status >= 200 && status < 400) {
+          finish({ ok: true });
+        } else if (status === 402 || reasonHeader === "bandwidthlimit") {
+          finish({ ok: false, reason: "bandwidth limit reached (upstream 402)" });
+        } else if (status === 407) {
+          finish({ ok: false, reason: "proxy auth failed (upstream 407)" });
+        } else {
+          finish({ ok: false, reason: `proxy probe failed (HTTP ${status})` });
+        }
+      },
+    );
+
+    req.setTimeout(PROBE_TIMEOUT_MS, () => {
+      req.destroy();
+      finish({ ok: false, reason: "proxy probe timed out" });
+    });
+    req.on("error", () => finish({ ok: false, reason: "proxy probe connection failed" }));
+    req.end();
+  });
+}
+
+async function checkProxyHealth(accountId: string, sample: PoolProxy, refresh: boolean): Promise<ProbeResult> {
+  const { value } = await cached(
+    `rotating:health:${accountId}`,
+    HEALTH_TTL,
+    () => probeProxy(sample),
+    refresh ? { maxAgeSeconds: 15 } : {},
+  );
+  return value;
+}
 
 async function collect(
   account: WebshareAccount,
@@ -128,6 +199,10 @@ async function collect(
       }));
     if (proxies.length === 0) {
       return skip("no valid proxies", { usedGb, limitGb, expiresAt });
+    }
+    const health = await checkProxyHealth(account.id, proxies[0], refresh);
+    if (!health.ok) {
+      return skip(health.reason, { usedGb, limitGb, expiresAt });
     }
     return {
       status: { ...base, included: true, proxies: proxies.length, reason: null, expiresAt, usedGb, limitGb },

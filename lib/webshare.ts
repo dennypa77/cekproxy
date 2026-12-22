@@ -52,24 +52,31 @@ async function request<T = unknown>(
   }
 
   let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Token ${apiKey}`,
-        Accept: "application/json",
-        ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
-      },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      cache: "no-store",
-      signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
-    });
-  } catch (error) {
-    const name = error instanceof Error ? error.name : "";
-    if (name === "TimeoutError" || name === "AbortError") {
-      throw new WebshareError("timeout", `Timeout ${method} ${path}`);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Token ${apiKey}`,
+          Accept: "application/json",
+          ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "";
+      if (name === "TimeoutError" || name === "AbortError") {
+        throw new WebshareError("timeout", `Timeout ${method} ${path}`);
+      }
+      throw new WebshareError("network", `Network error ${method} ${path}: ${(error as Error)?.message}`);
     }
-    throw new WebshareError("network", `Network error ${method} ${path}: ${(error as Error)?.message}`);
+    if (response.status === 429 && method === "GET" && attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      continue;
+    }
+    break;
   }
 
   if (response.status === 204) return undefined as T;
