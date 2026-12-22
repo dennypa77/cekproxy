@@ -36,6 +36,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawCount = (url.searchParams.get("count") ?? "1").trim();
   const country = (url.searchParams.get("country") ?? "").trim().toUpperCase();
+  const session = (url.searchParams.get("session") ?? "").trim();
   const requestedFormat = (url.searchParams.get("format") ?? "ip:port:user:pass").trim();
 
   // Parameter keliru dijawab tegas, bukan diperbaiki diam-diam, supaya mudah di-debug customer.
@@ -46,6 +47,10 @@ export async function GET(request: Request) {
 
   if (country && !/^[A-Z]{2}$/.test(country)) {
     return deny({ status: 400, error: "Parameter country harus 2 huruf, contoh: US." });
+  }
+
+  if (session && !/^[A-Za-z0-9_-]{1,64}$/.test(session)) {
+    return deny({ status: 400, error: "Parameter session hanya boleh berisi huruf, angka, - atau _ (maks. 64 karakter)." });
   }
 
   if (requestedFormat !== "json" && !(PROXY_FORMATS as readonly string[]).includes(requestedFormat)) {
@@ -78,10 +83,16 @@ export async function GET(request: Request) {
     });
   }
 
+  const gatewayUser = [
+    "dmproxy",
+    country || null,
+    session ? `session-${session}` : null,
+  ].filter(Boolean).join("-");
+
   const picked = gateway ? [{
     ip: gateway.host,
     port: gateway.port,
-    username: country ? "dmproxy-" + country : "dmproxy",
+    username: gatewayUser,
     password: auth.order.api_key!,
     country: country || null,
   }] : pickRandom(candidates, count);

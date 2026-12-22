@@ -299,6 +299,17 @@ export function RotatingDashboard(props: RotatingDashboardProps) {
                       <td className="px-3 py-2 font-mono">US, SG, ID…</td>
                       <td className="px-3 py-2">{k.dasbor.rotating.descCountry}</td>
                     </tr>
+                    {metered && (
+                      <tr>
+                        <td className="px-3 py-2 font-mono">session</td>
+                        <td className="px-3 py-2 font-mono">abc1, bot1…</td>
+                        <td className="px-3 py-2">
+                          Sticky session (keeps the same IP while the session name stays the same; or use username{" "}
+                          <code className="font-mono">dmproxy-session-abc1</code> /{" "}
+                          <code className="font-mono">dmproxy-SG-session-abc1</code> directly).
+                        </td>
+                      </tr>
+                    )}
                     <tr>
                       <td className="px-3 py-2 font-mono">format</td>
                       <td className="px-3 py-2 font-mono">

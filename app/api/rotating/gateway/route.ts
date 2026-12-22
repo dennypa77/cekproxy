@@ -1,9 +1,9 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ROTATING_KEY_PATTERN } from "@/lib/api-key";
 import { db } from "@/lib/db";
 import { getRotatingGatewayConfig, isTestMode } from "@/lib/env";
-import { getRotatingPool, pickRandom } from "@/lib/services/rotating";
+import { getRotatingPool, pickRandom, type PoolProxy } from "@/lib/services/rotating";
 import { authorizeRotating } from "@/lib/services/rotating-access";
 import { z } from "@/lib/zod";
 
@@ -11,12 +11,40 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const orderKey = z.string().regex(ROTATING_KEY_PATTERN);
+const sessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const meter = { orderId: z.uuid(), sessionId: z.uuid() };
 const inputSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("connect"), apiKey: orderKey, country: z.string().regex(/^[A-Z]{2}$/).optional() }),
+  z.object({
+    action: z.literal("connect"),
+    apiKey: orderKey,
+    country: z.string().regex(/^[A-Z]{2}$/).optional(),
+    session: sessionIdSchema.optional(),
+  }),
   z.object({ action: z.literal("grant"), ...meter, apiKey: orderKey, bytes: z.number().int().min(1).max(2_000_000) }),
   z.object({ action: z.literal("close"), ...meter, bytes: z.number().int().min(0).max(100_000_000_000_000) }),
 ]);
+
+/**
+ * Rendezvous (HRW) hashing: selama proxy terpilih masih ada di pool, session
+ * yang sama selalu mendapat IP yang sama walau proxy lain bertambah/berkurang.
+ */
+function pickSticky(proxies: PoolProxy[], seed: string): PoolProxy | undefined {
+  let best: PoolProxy | undefined;
+  let bestScore = "";
+  for (const proxy of proxies) {
+    const score = createHash("sha256").update(`${seed}:${proxy.ip}:${proxy.port}:${proxy.accountId}`).digest("hex");
+    if (!best || score > bestScore) {
+      best = proxy;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function backboneStickySlot(seed: string): number {
+  const digest = createHash("sha256").update(seed).digest();
+  return 1 + (digest.readUInt32BE(0) % 10_000);
+}
 
 function reply(value: object, status = 200) {
   return NextResponse.json(value, { status, headers: { "cache-control": "no-store" } });
@@ -62,7 +90,8 @@ export async function POST(request: Request) {
   const choices = data.country
     ? pool.proxies.filter((proxy) => (proxy.country ?? "").toUpperCase() === data.country)
     : pool.proxies;
-  const [proxy] = pickRandom(choices, 1);
+  const stickySeed = data.session ? `${order.id}:${data.country ?? "ANY"}:${data.session}` : null;
+  const proxy = stickySeed ? pickSticky(choices, stickySeed) : pickRandom(choices, 1)[0];
   if (!proxy) return reply({ error: "No proxy available from this pool right now" }, 503);
   const account = pool.accounts.find((item) => item.id === proxy.accountId);
   if (!account?.included) return reply({ error: "Source account unavailable" }, 503);
@@ -70,7 +99,11 @@ export async function POST(request: Request) {
   if (expiresAt <= Date.now()) return reply({ error: "Validity has ended" }, 403);
 
   const username = proxy.ip === "p.webshare.io"
-    ? [proxy.username, data.country?.toLowerCase(), "rotate"].filter(Boolean).join("-")
+    ? [
+        proxy.username,
+        data.country?.toLowerCase(),
+        stickySeed ? String(backboneStickySlot(stickySeed)) : "rotate",
+      ].filter(Boolean).join("-")
     : proxy.username;
   const demo = isTestMode();
   const demoPort = Number(process.env.ROTATING_GATEWAY_TEST_UPSTREAM_PORT);
