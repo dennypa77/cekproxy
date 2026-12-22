@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
+import { createServer as createNetServer } from "node:net";
 import { pipeline } from "node:stream/promises";
-import { Transform } from "node:stream";
+import { Duplex, Transform } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 const CREDIT_BYTES = 2_000_000;
@@ -112,6 +113,44 @@ function reportTunnelError(socket, error) {
   const status = error instanceof ProxyError ? error.statusCode : 502;
   const authHeader = status === 407 ? 'Proxy-Authenticate: Basic realm="DMProxy"\r\n' : "";
   socket.end("HTTP/1.1 " + status + " Proxy request failed\r\n" + authHeader + "Connection: close\r\nContent-Length: 0\r\n\r\n");
+}
+
+function replayForTls(socket, firstChunk) {
+  // TLSSocket reads directly from a net.Socket's C++ _handle and would miss
+  // bytes already pulled into JS. Wrapping in a Duplex without _handle makes
+  // TLSSocket consume firstChunk and all subsequent socket data cleanly.
+  const stream = new Duplex({
+    read() {
+      socket.resume();
+    },
+    write(chunk, encoding, callback) {
+      if (socket.destroyed) return callback(new Error("Socket destroyed"));
+      socket.write(chunk, encoding, callback);
+    },
+    final(callback) {
+      socket.end(callback);
+    },
+    destroy(error, callback) {
+      socket.destroy(error ?? undefined);
+      callback(error);
+    },
+  });
+  stream.remoteAddress = socket.remoteAddress;
+  stream.remotePort = socket.remotePort;
+  stream.remoteFamily = socket.remoteFamily;
+  stream.setTimeout = (ms, cb) => { socket.setTimeout(ms, cb); return stream; };
+  stream.setKeepAlive = (...args) => { socket.setKeepAlive(...args); return stream; };
+  stream.setNoDelay = (...args) => { socket.setNoDelay(...args); return stream; };
+  stream.ref = () => { socket.ref(); return stream; };
+  stream.unref = () => { socket.unref(); return stream; };
+  stream.push(firstChunk);
+  socket.on("data", (chunk) => {
+    if (!stream.push(chunk)) socket.pause();
+  });
+  socket.on("end", () => stream.push(null));
+  socket.on("error", (error) => stream.destroy(error));
+  socket.on("close", () => { if (!stream.destroyed) stream.destroy(); });
+  return stream;
 }
 
 export function createRotatingGateway({ appUrl, secret, tls }) {
@@ -252,9 +291,39 @@ export function createRotatingGateway({ appUrl, secret, tls }) {
     }
   }
 
-  const server = tls ? createHttpsServer(tls) : createHttpServer();
-  server.on("request", forwardHttp);
-  server.on("connect", forwardTunnel);
+  const httpServer = createHttpServer();
+  httpServer.on("request", forwardHttp);
+  httpServer.on("connect", forwardTunnel);
+  if (!tls) return httpServer;
+
+  const httpsServer = createHttpsServer(tls);
+  httpsServer.on("secureConnection", (tlsSocket) => tlsSocket.setMaxListeners(20));
+  httpsServer.on("request", forwardHttp);
+  httpsServer.on("connect", forwardTunnel);
+
+  // Accept both HTTPS (TLS) and plain HTTP proxy clients on the same port.
+  // Byte 0x16 (22) starts a TLS handshake record (ClientHello); everything else
+  // is routed to the plain HTTP proxy server for compatibility with tools that
+  // only speak HTTP proxies.
+  const server = createNetServer((socket) => {
+    socket.on("error", () => {});
+    socket.setTimeout(IDLE_TIMEOUT, () => socket.destroy());
+    socket.once("data", (chunk) => {
+      socket.pause();
+      socket.setTimeout(0);
+      if (chunk[0] === 0x16) {
+        httpsServer.emit("connection", replayForTls(socket, chunk));
+      } else {
+        socket.unshift(chunk);
+        httpServer.emit("connection", socket);
+        socket.resume();
+      }
+    });
+  });
+  server.on("close", () => {
+    httpServer.close();
+    httpsServer.close();
+  });
   return server;
 }
 
