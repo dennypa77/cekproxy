@@ -68,7 +68,7 @@ export function ReplaceModal({
     setError(null);
     const result = await apiFetch<ReplaceResponse>(orderApi(orderNo, "replace"), {
       method: "POST",
-      body: JSON.stringify({ ip: proxy.ip, country }),
+      body: JSON.stringify({ ip: proxy.ip, username: proxy.username, country }),
     });
     setSubmitting(false);
 
@@ -97,6 +97,7 @@ export function ReplaceModal({
             <p className="mt-0.5 font-mono text-base font-bold break-all">
               {proxy.ip}:{proxy.port}
             </p>
+            <p className="font-mono text-xs text-muted">{proxy.username}</p>
             <p className="text-xs text-muted">
               {countryFlag(proxy.country)} {countryName(proxy.country)}
             </p>

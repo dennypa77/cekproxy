@@ -43,12 +43,14 @@ export function ProxySection({
   replaceUsed,
   replaceQuota,
   onQuotaChange,
+  isPooledStatic = false,
 }: {
   orderNo: string;
   expired: boolean;
   replaceUsed: number;
   replaceQuota: number;
   onQuotaChange: (used: number, total: number) => void;
+  isPooledStatic?: boolean;
 }) {
   const { k } = useKamus();
   const [data, setData] = useState<ProxiesResponse | null>(null);
@@ -64,11 +66,13 @@ export function ProxySection({
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(FORMAT_STORAGE_KEY);
-      if (saved && (PROXY_FORMATS as readonly string[]).includes(saved)) setFormat(saved as ProxyFormat);
+      if (saved && (PROXY_FORMATS as readonly string[]).includes(saved)) {
+        if (!(isPooledStatic && saved === "ip:port")) setFormat(saved as ProxyFormat);
+      }
     } catch {
       // abaikan (mode privat)
     }
-  }, []);
+  }, [isPooledStatic]);
 
   const load = useCallback(
     async (fresh = false) => {
@@ -229,7 +233,7 @@ export function ProxySection({
               onChange={(event) => changeFormat(event.target.value as ProxyFormat)}
               className={inputClass + " w-full font-mono sm:w-56"}
             >
-              {PROXY_FORMATS.map((option) => (
+              {(isPooledStatic ? PROXY_FORMATS.filter((f) => f !== "ip:port") : PROXY_FORMATS).map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -238,14 +242,16 @@ export function ProxySection({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setCredentialsOpen(true)}
-            disabled={disabled || !credentials}
-          >
-            <KeyIcon className="size-4" /> User &amp; pass
-          </Button>
+          {!isPooledStatic && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setCredentialsOpen(true)}
+              disabled={disabled || !credentials}
+            >
+              <KeyIcon className="size-4" /> User &amp; pass
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={copyAll} disabled={disabled || !visible.length}>
             <CopyIcon className="size-4" /> Copy {country === ALL_COUNTRIES ? "all" : "filtered"}
           </Button>
@@ -332,7 +338,7 @@ export function ProxySection({
             {/* Mobile: kartu */}
             <ul className="space-y-3 md:hidden">
               {pageItems.map((proxy, index) => (
-                <li key={`${proxy.ip}:${proxy.port}`} className="rounded-2xl border-2 border-ink bg-surface p-3.5">
+                <li key={`${proxy.ip}:${proxy.port}:${proxy.username}`} className="rounded-2xl border-2 border-ink bg-surface p-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-mono text-sm font-bold break-all text-ink">
@@ -382,7 +388,7 @@ export function ProxySection({
                 </thead>
                 <tbody className="divide-y divide-line">
                   {pageItems.map((proxy, index) => (
-                    <tr key={`${proxy.ip}:${proxy.port}`} className="transition-colors hover:bg-brand-softer">
+                    <tr key={`${proxy.ip}:${proxy.port}:${proxy.username}`} className="transition-colors hover:bg-brand-softer">
                       <td className="px-3 py-2 text-muted tabular-nums">{(currentPage - 1) * PAGE_SIZE + index + 1}</td>
                       <td className="px-3 py-2 font-mono font-semibold text-ink">{proxy.ip}</td>
                       <td className="px-3 py-2 font-mono tabular-nums">{proxy.port}</td>

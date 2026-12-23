@@ -20,6 +20,12 @@ import type { AdminActionState } from "@/lib/public-types";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { invalidatePricingCache } from "@/lib/services/pricing";
 import { invalidateRotatingPool } from "@/lib/services/rotating";
+import {
+  allocateStaticPoolSlots,
+  getStaticDatacenterPool,
+  invalidateStaticDatacenterPool,
+  type RegionAllocationRequest,
+} from "@/lib/services/static-pool";
 import { checkAdminPassword, createAdminSession, destroyAdminSession, isAdmin } from "@/lib/session";
 import { siteHost } from "@/lib/site";
 import {
@@ -335,7 +341,7 @@ export async function updateAccountAction(accountId: string, formData: FormData)
       [cacheKeys.proxies, cacheKeys.countries, cacheKeys.bandwidth].map((key) => invalidate(key(accountId))),
     );
   }
-  await invalidateRotatingPool();
+  await Promise.all([invalidateRotatingPool(), invalidateStaticDatacenterPool()]);
   refreshAdmin();
   return ok("Account updated.", details);
 }
@@ -428,6 +434,7 @@ export async function toggleAccountDisabledAction(accountId: string): Promise<Ad
   const next = account.status === "disabled" ? "available" : "disabled";
   await repo.updateAccount(accountId, { status: next });
   if (account.rotating_enabled) await invalidateRotatingPool();
+  await invalidateStaticDatacenterPool();
   refreshAdmin();
   return ok(next === "disabled" ? "Account disabled." : "Account re-enabled (available).");
 }
@@ -579,7 +586,9 @@ export async function regenerateRotatingKeyAction(orderId: string): Promise<Admi
   const repo = db();
   const order = await repo.getOrder(orderId);
   if (!order) return fail("Order not found.");
-  if (order.order_type !== "rotating") return fail("This order is not a rotating order.");
+  if (order.order_type !== "rotating" && order.order_type !== "static_pool") {
+    return fail("This order does not use a gateway API key.");
+  }
 
   const api_key = generateRotatingKey();
   try {
@@ -606,6 +615,111 @@ export async function updateRotatingLimitAction(orderId: string, formData: FormD
   }
   refreshAdmin();
   return ok(`Limit changed to ${parsed.data.rate_per_minute} requests/min.`);
+}
+
+const staticPoolOrderSchema = z.object({
+  shopee_order_no: orderNoSchema,
+  nama_customer: optionalText(100),
+  wa_number: optionalWaSchema,
+  bandwidth_gb: z.coerce
+    .number({ error: "Bandwidth limit must be a number." })
+    .int({ error: "Bandwidth limit must be a whole number." })
+    .min(1, { error: "Bandwidth must be at least 1 GB." })
+    .max(100_000, { error: "Bandwidth limit is too large." }),
+  duration_days: z.coerce
+    .number({ error: "Duration must be a number." })
+    .int({ error: "Duration must be a whole number." })
+    .min(1, { error: "At least 1 day." })
+    .max(3650, { error: "At most 3650 days." }),
+  replace_quota: quotaSchema,
+  rate_per_minute: ratePerMinuteSchema,
+  regions_json: z.string({ error: "Select at least one region and IP count." }).min(2),
+  catatan: optionalText(2000),
+});
+
+const regionRowSchema = z.object({
+  country: z.string().trim().toUpperCase().regex(/^(ANY|[A-Z]{2})$/, { error: "Invalid region code." }),
+  count: z.coerce.number().int().min(1).max(2000),
+});
+
+/** Create a Static Datacenter order drawn from the healthy datacenter pool with metered GB quota. */
+export async function createStaticPoolOrderAction(formData: FormData): Promise<AdminActionState> {
+  const denied = await guard();
+  if (denied) return denied;
+
+  if (!getRotatingGatewayConfig()) {
+    return fail("Configure the proxy gateway before creating a static pool order.");
+  }
+
+  const parsed = staticPoolOrderSchema.safeParse(formObject(formData));
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const input = parsed.data;
+
+  let rawRegions: unknown;
+  try {
+    rawRegions = JSON.parse(input.regions_json);
+  } catch {
+    return fail("Invalid region selection.");
+  }
+  const regionsParsed = z.array(regionRowSchema).min(1).max(30).safeParse(rawRegions);
+  if (!regionsParsed.success) return fail("Enter valid regions and IP counts (at least 1 IP).");
+
+  // Gabungkan region yang sama supaya tidak terduplikasi.
+  const merged = new Map<string, number>();
+  let totalIps = 0;
+  for (const row of regionsParsed.data) {
+    merged.set(row.country, (merged.get(row.country) ?? 0) + row.count);
+    totalIps += row.count;
+  }
+  if (totalIps < 1 || totalIps > 2000) {
+    return fail("Total IP count must be between 1 and 2,000.");
+  }
+
+  const requests: RegionAllocationRequest[] = [...merged.entries()].map(([country, count]) => ({ country, count }));
+
+  let pool = await getStaticDatacenterPool();
+  let allocation = allocateStaticPoolSlots(pool, requests);
+  if (!allocation.ok) {
+    pool = await getStaticDatacenterPool({ fresh: true });
+    allocation = allocateStaticPoolSlots(pool, requests);
+  }
+  if (!allocation.ok) return fail(allocation.error);
+
+  const summaryByCountry = new Map<string, number>();
+  for (const slot of allocation.slots) {
+    summaryByCountry.set(slot.country_code, (summaryByCountry.get(slot.country_code) ?? 0) + 1);
+  }
+  const regionSummary = [...summaryByCountry.entries()]
+    .map(([code, count]) => `${code}:${count}`)
+    .join(", ");
+
+  try {
+    const order = await db().createStaticPoolOrder({
+      shopee_order_no: input.shopee_order_no,
+      nama_customer: input.nama_customer,
+      expires_at: new Date(Date.now() + input.duration_days * DAY_MS).toISOString(),
+      api_key: generateRotatingKey(),
+      rate_per_minute: input.rate_per_minute,
+      replace_quota: input.replace_quota,
+      catatan: input.catatan,
+      wa_number: input.wa_number,
+      rotating_pool: "datacenter",
+      rotating_bandwidth_gb: input.bandwidth_gb,
+      slots: allocation.slots,
+    });
+    refreshAdmin();
+    return ok(`Static Datacenter Pool order ${order.shopee_order_no} created.`, [
+      `Total IPs: ${allocation.slots.length} IP (${regionSummary})`,
+      `Bandwidth: ${input.bandwidth_gb} GB · ${input.duration_days} days`,
+      `Expires: ${formatDateTime(order.expires_at)}`,
+      `Customer page: ${customerPath(order.shopee_order_no)}`,
+    ]);
+  } catch (error) {
+    if (error instanceof DbError && (error.message.includes("42P01") || error.message.includes("PGRST205") || error.message.includes("orders_order_type_check"))) {
+      return fail("Run supabase/migrations/0014_static_pool.sql in Supabase SQL Editor first.");
+    }
+    return fail(describeDb(error, "Order number is already registered."));
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -22,15 +22,18 @@ type RouteLoad =
   | { ok: true; ctx: CustomerContext & { account: WebshareAccount }; ip: string }
   | { ok: false; response: NextResponse };
 
+type FlexibleRouteLoad =
+  | { ok: true; ctx: CustomerContext; ip: string }
+  | { ok: false; response: NextResponse };
+
 /**
- * Validasi request API customer: rate limit per IP, lalu cari pesanan.
- * Nomor pesanan yang tidak ditemukan dihitung ke limit pencarian (anti brute force).
+ * Validasi request API customer yang juga mendukung order `static_pool` (tanpa account_id).
  */
-export async function loadCustomerRoute(
+export async function loadCustomerOrderRoute(
   request: Request,
   rawOrderNo: string,
   options: { bucket?: RateLimitBucket; requireNotExpired?: boolean } = {},
-): Promise<RouteLoad> {
+): Promise<FlexibleRouteLoad> {
   const ip = getClientIp(request.headers);
 
   if (await isRateLimited("search", ip)) {
@@ -52,7 +55,6 @@ export async function loadCustomerRoute(
     if (access.reason === "not_found") await hitRateLimit("search", ip);
     return { ok: false, response: jsonError(ACCESS_MESSAGES[access.reason].title, 404) };
   }
-  // Aturan akun customer sama dengan halaman pesanan, supaya API tidak jadi pintu belakang.
   const akses = await resolveOrderAccess(access.ctx.order);
   if (akses.gate !== "allow") {
     const pesan =
@@ -65,10 +67,29 @@ export async function loadCustomerRoute(
   if (options.requireNotExpired && access.ctx.expired) {
     return { ok: false, response: jsonError(EXPIRED_MESSAGE, 403) };
   }
-  const account = access.ctx.account;
-  if (!account) {
-    // Pesanan rotating tidak punya akun; endpoint ini khusus pesanan statis.
+
+  if (access.ctx.order.order_type === "rotating") {
     return { ok: false, response: jsonError(ACCESS_MESSAGES.no_account.title, 404) };
   }
-  return { ok: true, ctx: { ...access.ctx, account }, ip };
+  if (access.ctx.order.order_type === "static" && !access.ctx.account) {
+    return { ok: false, response: jsonError(ACCESS_MESSAGES.no_account.title, 404) };
+  }
+  return { ok: true, ctx: access.ctx, ip };
+}
+
+/**
+ * Validasi request API customer: rate limit per IP, lalu cari pesanan.
+ * Nomor pesanan yang tidak ditemukan dihitung ke limit pencarian (anti brute force).
+ */
+export async function loadCustomerRoute(
+  request: Request,
+  rawOrderNo: string,
+  options: { bucket?: RateLimitBucket; requireNotExpired?: boolean } = {},
+): Promise<RouteLoad> {
+  const loaded = await loadCustomerOrderRoute(request, rawOrderNo, options);
+  if (!loaded.ok) return loaded;
+  if (!loaded.ctx.account) {
+    return { ok: false, response: jsonError(ACCESS_MESSAGES.no_account.title, 404) };
+  }
+  return { ok: true, ctx: { ...loaded.ctx, account: loaded.ctx.account }, ip: loaded.ip };
 }

@@ -51,6 +51,7 @@ export function resolveOrderPlan(
   account: WebshareAccount | null | undefined,
   catalog: PricingCatalog,
   invoiceSku?: string | null,
+  slotCount?: number,
 ): OrderPlanInfo {
   if (invoiceSku) {
     const item = catalog.findItem(invoiceSku);
@@ -70,6 +71,58 @@ export function resolveOrderPlan(
         rotating: item.produk === "rotating",
       };
     }
+  }
+
+  if (order.order_type === "static_pool") {
+    const ip = typeof slotCount === "number" && slotCount > 0 ? slotCount : null;
+    const gb = order.rotating_bandwidth_gb ?? null;
+    const bwLabel = gb ? labelBandwidth(gb) : "?";
+    if (ip && gb) {
+      const exact = catalog.semuaPaket.find(
+        (p) => p.kategoriId === "datacenter" && p.ip === ip && p.bandwidthGb === gb,
+      );
+      if (exact) {
+        return {
+          sku: exact.sku,
+          name: `Datacenter ${exact.ip} IP · ${labelBandwidth(exact.bandwidthGb)}`,
+          specLabel: `${exact.ip} IP · Bandwidth ${labelBandwidth(exact.bandwidthGb)} (Static Pool)`,
+          durationDays: MASA_AKTIF_HARI,
+          priceRp: exact.hargaRp,
+          matchType: "exact",
+          ip: exact.ip,
+          bandwidthGb: exact.bandwidthGb,
+          rotating: false,
+        };
+      }
+      const dcPlans = catalog.semuaPaket.filter((p) => p.kategoriId === "datacenter");
+      if (dcPlans.length > 0) {
+        const score = (p: (typeof dcPlans)[number]) =>
+          Math.abs(p.ip - ip) / ip + Math.abs(p.bandwidthGb - gb) / gb;
+        const closest = dcPlans.reduce((best, p) => (score(p) < score(best) ? p : best));
+        return {
+          sku: closest.sku,
+          name: `Datacenter ${ip} IP · ${bwLabel}`,
+          specLabel: `${ip} IP · Bandwidth ${bwLabel} (Static Pool · terdekat: ${closest.ip} IP · ${labelBandwidth(closest.bandwidthGb)})`,
+          durationDays: MASA_AKTIF_HARI,
+          priceRp: closest.hargaRp,
+          matchType: "approx",
+          ip,
+          bandwidthGb: gb,
+          rotating: false,
+        };
+      }
+    }
+    return {
+      sku: null,
+      name: `Datacenter Static Pool${ip ? ` ${ip} IP` : ""} · ${bwLabel}`,
+      specLabel: `${ip ? `${ip} IP · ` : ""}Bandwidth ${bwLabel}`,
+      durationDays: MASA_AKTIF_HARI,
+      priceRp: null,
+      matchType: "custom",
+      ip,
+      bandwidthGb: gb,
+      rotating: false,
+    };
   }
 
   if (order.order_type === "rotating") {

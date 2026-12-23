@@ -7,6 +7,7 @@ import {
   type Order,
   type ReplaceLog,
   type Repo,
+  type StaticPoolSlot,
   type WaMessage,
   type WebshareAccount,
 } from "./types";
@@ -27,6 +28,7 @@ interface MemoryState {
   cache: Map<string, { value: unknown; expiresAt: number }>;
   rotatingMeter?: Map<string, { orderId: string; granted: number; closed: boolean }>;
   priceOverrides?: Map<string, number>;
+  staticPoolSlots?: StaticPoolSlot[];
 }
 
 const DAY = 86_400_000;
@@ -338,6 +340,66 @@ export function createMemoryRepo(): Repo {
       account.status = "assigned";
       s.orders.push(order);
       return clone(order);
+    },
+    async createStaticPoolOrder(input) {
+      const s = state();
+      if (s.orders.some((o) => o.shopee_order_no === input.shopee_order_no)) {
+        throw new DbError("DUPLICATE", "nomor pesanan sudah ada");
+      }
+      const { slots, ...fields } = input;
+      const now = new Date().toISOString();
+      const order: Order = {
+        id: randomUUID(),
+        order_type: "static_pool",
+        account_id: null,
+        replace_used: 0,
+        replace_lock_until: null,
+        is_active: true,
+        created_at: now,
+        customer_id: null,
+        claimed_at: null,
+        claim_code: null,
+        claim_code_expires_at: null,
+        wa_number: fields.wa_number ?? null,
+        rotating_bytes_used: 0,
+        ...fields,
+      };
+      s.orders.push(order);
+      s.staticPoolSlots ??= [];
+      for (const slot of slots) {
+        s.staticPoolSlots.push({
+          id: randomUUID(),
+          order_id: order.id,
+          updated_at: now,
+          ...slot,
+        });
+      }
+      return clone(order);
+    },
+    async listStaticPoolSlots(orderId) {
+      const slots = (state().staticPoolSlots ?? [])
+        .filter((slot) => slot.order_id === orderId)
+        .sort((a, b) => a.slot_index - b.slot_index);
+      return clone(slots);
+    },
+    async getStaticPoolSlot(orderId, slotIndex) {
+      const slot = (state().staticPoolSlots ?? []).find(
+        (item) => item.order_id === orderId && item.slot_index === slotIndex,
+      );
+      return clone(slot ?? null);
+    },
+    async updateStaticPoolSlot(slotId, patch) {
+      const slot = (state().staticPoolSlots ?? []).find((item) => item.id === slotId);
+      if (!slot) throw new DbError("UNKNOWN", "slot tidak ditemukan");
+      Object.assign(slot, patch, { updated_at: new Date().toISOString() });
+      return clone(slot);
+    },
+    async countStaticPoolSlotsByOrder() {
+      const counts: Record<string, number> = {};
+      for (const slot of state().staticPoolSlots ?? []) {
+        counts[slot.order_id] = (counts[slot.order_id] ?? 0) + 1;
+      }
+      return counts;
     },
     async updateOrder(id, patch) {
       const order = findOrder(id);

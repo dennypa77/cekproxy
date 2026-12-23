@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getRotatingGatewayConfig, isTestMode } from "@/lib/env";
 import { getRotatingPool, pickRandom, type PoolProxy } from "@/lib/services/rotating";
 import { authorizeRotating } from "@/lib/services/rotating-access";
+import { resolveHealthyStaticSlot } from "@/lib/services/static-pool";
 import { z } from "@/lib/zod";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ const inputSchema = z.discriminatedUnion("action", [
     apiKey: orderKey,
     country: z.string().regex(/^[A-Z]{2}$/).optional(),
     session: sessionIdSchema.optional(),
+    slot: z.number().int().min(1).max(10_000).optional(),
   }),
   z.object({ action: z.literal("grant"), ...meter, apiKey: orderKey, bytes: z.number().int().min(1).max(2_000_000) }),
   z.object({ action: z.literal("close"), ...meter, bytes: z.number().int().min(0).max(100_000_000_000_000) }),
@@ -74,9 +76,12 @@ export async function POST(request: Request) {
     return reply({ bytes });
   }
 
-  const auth = await authorizeRotating(new Request(request.url, {
-    headers: { "x-api-key": data.apiKey },
-  }));
+  const auth = await authorizeRotating(
+    new Request(request.url, {
+      headers: { "x-api-key": data.apiKey },
+    }),
+    { allowStaticPool: true },
+  );
   if (!auth.ok) return reply({ error: auth.denied.error }, auth.denied.status);
   const order = auth.order;
   if (!order.rotating_bandwidth_gb || !order.rotating_pool) {
@@ -84,6 +89,31 @@ export async function POST(request: Request) {
   }
   if ((order.rotating_bytes_used ?? 0) >= order.rotating_bandwidth_gb * 1_000_000_000) {
     return reply({ error: "Bandwidth limit reached" }, 403);
+  }
+
+  const demo = isTestMode();
+  const demoPort = Number(process.env.ROTATING_GATEWAY_TEST_UPSTREAM_PORT);
+  if (demo && (!Number.isSafeInteger(demoPort) || demoPort < 1 || demoPort > 65535)) {
+    return reply({ error: "Demo traffic requires a loopback test proxy" }, 503);
+  }
+
+  if (order.order_type === "static_pool") {
+    if (!data.slot) {
+      return reply({ error: "Use a static proxy slot username (dmproxy-slot-N)" }, 403);
+    }
+    const resolved = await resolveHealthyStaticSlot(order, data.slot);
+    if (!resolved.ok) return reply({ error: resolved.error }, resolved.status);
+    if (resolved.expiresAt <= Date.now()) return reply({ error: "Validity has ended" }, 403);
+    return reply({
+      orderId: order.id,
+      expiresAt: resolved.expiresAt,
+      upstream: {
+        host: demo ? "127.0.0.1" : resolved.slot.proxy_ip,
+        port: demo ? demoPort : resolved.slot.proxy_port,
+        username: resolved.slot.proxy_user,
+        password: resolved.slot.proxy_pass,
+      },
+    });
   }
 
   const pool = await getRotatingPool({ category: order.rotating_pool });
@@ -105,11 +135,6 @@ export async function POST(request: Request) {
         stickySeed ? String(backboneStickySlot(stickySeed)) : "rotate",
       ].filter(Boolean).join("-")
     : proxy.username;
-  const demo = isTestMode();
-  const demoPort = Number(process.env.ROTATING_GATEWAY_TEST_UPSTREAM_PORT);
-  if (demo && (!Number.isSafeInteger(demoPort) || demoPort < 1 || demoPort > 65535)) {
-    return reply({ error: "Demo traffic requires a loopback test proxy" }, 503);
-  }
   return reply({ orderId: order.id, expiresAt, upstream: {
     host: demo ? "127.0.0.1" : proxy.ip,
     port: demo ? demoPort : proxy.port,

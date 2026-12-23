@@ -32,6 +32,7 @@ import { orderState } from "@/lib/order-status";
 import { KIND_TONE, planLabel, proxyKind } from "@/lib/plan-type";
 import { labelBandwidth, MASA_AKTIF_HARI, namaPaketRotating, rupiah } from "@/lib/pricing";
 import { getCatalog, resolveOrderPlan } from "@/lib/services/pricing";
+import { staticSlotUsername } from "@/lib/services/static-pool";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata = { title: "Manage Order" };
@@ -56,17 +57,18 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const order = await repo.getOrder(id);
   if (!order) notFound();
 
-  const [account, accounts, logs, pemilik, catalog, invoices] = await Promise.all([
+  const [account, accounts, logs, pemilik, catalog, invoices, staticSlots] = await Promise.all([
     order.account_id ? repo.getAccount(order.account_id) : Promise.resolve(null),
     repo.listAccounts(),
     repo.listReplaceLogs(order.id, 100),
     order.customer_id ? repo.getCustomer(order.customer_id) : Promise.resolve(null),
     getCatalog(),
     checkoutEnabled() ? repo.listInvoices() : Promise.resolve([]),
+    order.order_type === "static_pool" ? repo.listStaticPoolSlots(order.id) : Promise.resolve([]),
   ]);
   const invoiceSku =
     invoices.find((inv) => inv.order_id === order.id && inv.status === "disetujui")?.paket_sku ?? null;
-  const plan = resolveOrderPlan(order, account, catalog, invoiceSku);
+  const plan = resolveOrderPlan(order, account, catalog, invoiceSku, staticSlots.length);
   const renewalOptions: RenewalPlanOption[] = [
     ...catalog.semuaPaket.map((p) => ({
       sku: p.sku,
@@ -93,6 +95,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const state = orderState(order, now);
   const expiresDate = jakartaDateInput(0, new Date(order.expires_at).getTime());
   const rotating = order.order_type === "rotating";
+  const staticPool = order.order_type === "static_pool";
+  const slotRegions = [...staticSlots.reduce((m, s) => {
+    m.set(s.country_code, (m.get(s.country_code) ?? 0) + 1);
+    return m;
+  }, new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]);
 
   return (
     <div className="space-y-4">
@@ -112,7 +119,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               >
                 {STATE_LABEL[state]}
               </Badge>
-              <Badge tone={rotating ? "blue" : "gray"}>{rotating ? "Rotating" : "Static"}</Badge>
+              <Badge tone={rotating ? "blue" : staticPool ? "yellow" : "gray"}>
+                {rotating ? "Rotating" : staticPool ? "Static Pool" : "Static"}
+              </Badge>
               <span>
                 Expires {formatDateTime(order.expires_at)}
                 {state === "aktif" || state === "akan_expired" ? ` (${daysLeft(order.expires_at, now)} days left)` : ""}
@@ -257,6 +266,51 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               ) : (
                 <p className="text-sm text-bad">This rotating order has no API key yet.</p>
               )}
+            </Card>
+          ) : staticPool ? (
+            <Card>
+              <h2 className="mb-1 font-semibold text-ink">Static Datacenter Pool</h2>
+              <p className="mb-3 text-sm text-muted">
+                Dedicated static slots allocated from healthy Datacenter pool accounts with automatic same-region
+                failover.
+              </p>
+              <div className="mb-3 flex flex-wrap gap-2 text-xs">
+                <Badge tone="blue">{staticSlots.length} IP slots</Badge>
+                {order.rotating_bandwidth_gb && (
+                  <Badge tone="green">
+                    {((order.rotating_bytes_used ?? 0) / 1_000_000_000).toFixed(2)} / {order.rotating_bandwidth_gb} GB used
+                  </Badge>
+                )}
+                {slotRegions.map(([code, count]) => (
+                  <Badge key={code} tone="gray">
+                    {countryFlag(code)} {code}: {count}
+                  </Badge>
+                ))}
+              </div>
+              {staticSlots.length > 0 && (
+                <div className="mb-3 max-h-56 overflow-y-auto rounded-xl border border-line bg-paper p-2 font-mono text-xs">
+                  {staticSlots.map((slot) => (
+                    <div key={slot.id} className="flex items-center justify-between gap-2 border-b border-line/60 py-1 last:border-0">
+                      <span className="truncate text-ink">
+                        #{slot.slot_index} · {staticSlotUsername(slot)}
+                      </span>
+                      <span className="whitespace-nowrap text-muted">
+                        {countryFlag(slot.country_code)} {slot.proxy_ip}:{slot.proxy_port}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="border-t border-line pt-3">
+                <ActionButton
+                  action={regenerateRotatingKeyAction.bind(null, order.id)}
+                  variant="dangerSoft"
+                  size="sm"
+                  confirm="Replace the gateway password (API key)? Old proxy credentials stop working immediately."
+                >
+                  Regenerate proxy password
+                </ActionButton>
+              </div>
             </Card>
           ) : (
           <Card>

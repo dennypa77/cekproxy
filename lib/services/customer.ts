@@ -34,8 +34,8 @@ export async function resolveCustomerOrder(rawOrderNo: string): Promise<Customer
 
   const timing = { expired: now >= expiresAt, daysLeft: computeDaysLeft(order.expires_at, now) };
 
-  // Pesanan rotating memakai pool gabungan, jadi tidak perlu akun tertaut.
-  if (order.order_type === "rotating") {
+  // Pesanan rotating & static_pool memakai pool gabungan, jadi tidak perlu akun tertaut.
+  if (order.order_type === "rotating" || order.order_type === "static_pool") {
     return { ok: true, ctx: { order, account: null, ...timing } };
   }
 

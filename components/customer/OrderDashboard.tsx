@@ -25,6 +25,7 @@ export interface OrderDashboardProps {
   jenisProxy: string | null;
   initialReplaceUsed: number;
   initialReplaceQuota: number;
+  isPooledStatic?: boolean;
   /** Tujuan tombol kembali: "/account" kalau pesanan ini ada di akun customer. */
   backHref?: string;
   backLabel?: string;
@@ -135,9 +136,10 @@ export function OrderDashboard(props: OrderDashboardProps) {
           replaceUsed={quota.used}
           replaceQuota={quota.total}
           onQuotaChange={onQuotaChange}
+          isPooledStatic={props.isPooledStatic}
         />
 
-        <WhitelistCard orderNo={orderNo} expired={expired} />
+        {!props.isPooledStatic && <WhitelistCard orderNo={orderNo} expired={expired} />}
 
         <OtherPlansCard />
 

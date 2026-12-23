@@ -7,6 +7,7 @@ import {
   type Order,
   type ReplaceLog,
   type Repo,
+  type StaticPoolSlot,
   type WaMessage,
   type WebshareAccount,
 } from "./types";
@@ -101,6 +102,65 @@ export function createSupabaseRepo(url: string, serviceRoleKey: string): Repo {
         .select("*")
         .single();
       return check(res) as Order;
+    },
+    async createStaticPoolOrder(input) {
+      const { slots, ...orderFields } = input;
+      const res = await sb
+        .from("orders")
+        .insert({ ...orderFields, order_type: "static_pool", account_id: null })
+        .select("*")
+        .single();
+      const order = check(res) as Order;
+      if (slots.length > 0) {
+        const slotRes = await sb
+          .from("static_pool_slots")
+          .insert(slots.map((s) => ({ ...s, order_id: order.id })));
+        if (slotRes.error) {
+          await sb.from("orders").delete().eq("id", order.id);
+          throw toDbError(slotRes.error);
+        }
+      }
+      return order;
+    },
+    async listStaticPoolSlots(orderId) {
+      const res = await sb
+        .from("static_pool_slots")
+        .select("*")
+        .eq("order_id", orderId)
+        .order("slot_index", { ascending: true });
+      if (res.error && (res.error.code === "42P01" || res.error.code === "PGRST205")) return [];
+      return check(res) as StaticPoolSlot[];
+    },
+    async getStaticPoolSlot(orderId, slotIndex) {
+      const res = await sb
+        .from("static_pool_slots")
+        .select("*")
+        .eq("order_id", orderId)
+        .eq("slot_index", slotIndex)
+        .maybeSingle();
+      if (res.error && (res.error.code === "42P01" || res.error.code === "PGRST205")) return null;
+      return check(res) as StaticPoolSlot | null;
+    },
+    async updateStaticPoolSlot(slotId, patch) {
+      const res = await sb
+        .from("static_pool_slots")
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq("id", slotId)
+        .select("*")
+        .single();
+      return check(res) as StaticPoolSlot;
+    },
+    async countStaticPoolSlotsByOrder() {
+      const res = await sb.from("static_pool_slots").select("order_id");
+      if (res.error) {
+        if (res.error.code === "42P01" || res.error.code === "PGRST205") return {};
+        throw toDbError(res.error);
+      }
+      const counts: Record<string, number> = {};
+      for (const row of (res.data as { order_id: string }[] | null) ?? []) {
+        counts[row.order_id] = (counts[row.order_id] ?? 0) + 1;
+      }
+      return counts;
     },
     async createOrder(input) {
       const res = await sb

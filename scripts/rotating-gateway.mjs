@@ -25,6 +25,14 @@ function parseCredentials(request) {
   const auth = request.headers["proxy-authorization"];
   const encoded = typeof auth === "string" && /^Basic ([A-Za-z0-9+/]+=*)$/i.exec(auth);
   const plain = encoded ? Buffer.from(encoded[1], "base64").toString("utf8") : "";
+  const slotMatch = /^dmproxy(?:-([A-Z]{2}))?-slot-([1-9][0-9]{0,4}):(dmr_[a-f0-9]{32})$/i.exec(plain);
+  if (slotMatch) {
+    return {
+      country: slotMatch[1]?.toUpperCase(),
+      slot: Number.parseInt(slotMatch[2], 10),
+      apiKey: slotMatch[3],
+    };
+  }
   const match = /^dmproxy(?:-([A-Z]{2}))?(?:-session-([A-Za-z0-9_-]{1,64}))?:(dmr_[a-f0-9]{32})$/i.exec(plain);
   if (!match) throw new ProxyError(407, "Proxy authentication required");
   return { country: match[1]?.toUpperCase(), session: match[2] || undefined, apiKey: match[3] };

@@ -21,8 +21,45 @@ export interface WebshareAccount {
   rotating_reserve_gb: number | null;
 }
 
-export type OrderType = "static" | "rotating";
+export type OrderType = "static" | "rotating" | "static_pool";
 export type RotatingPoolCategory = "datacenter" | "residential" | "mix";
+
+export interface StaticPoolSlot {
+  id: string;
+  order_id: string;
+  slot_index: number;
+  country_code: string;
+  account_id: string | null;
+  proxy_ip: string;
+  proxy_port: number;
+  proxy_user: string;
+  proxy_pass: string;
+  updated_at: string;
+}
+
+export interface NewStaticPoolSlotInput {
+  slot_index: number;
+  country_code: string;
+  account_id: string | null;
+  proxy_ip: string;
+  proxy_port: number;
+  proxy_user: string;
+  proxy_pass: string;
+}
+
+export interface NewStaticPoolOrderInput {
+  shopee_order_no: string;
+  nama_customer: string | null;
+  expires_at: string;
+  api_key: string;
+  rate_per_minute: number;
+  replace_quota: number;
+  catatan: string | null;
+  wa_number?: string | null;
+  rotating_pool: RotatingPoolCategory;
+  rotating_bandwidth_gb: number;
+  slots: NewStaticPoolSlotInput[];
+}
 
 export interface Order {
   id: string;
@@ -318,6 +355,14 @@ export interface Repo {
   getOrderByApiKey(apiKey: string): Promise<Order | null>;
   createOrder(input: NewOrderInput): Promise<Order>;
   createRotatingOrder(input: NewRotatingOrderInput): Promise<Order>;
+  createStaticPoolOrder(input: NewStaticPoolOrderInput): Promise<Order>;
+  listStaticPoolSlots(orderId: string): Promise<StaticPoolSlot[]>;
+  getStaticPoolSlot(orderId: string, slotIndex: number): Promise<StaticPoolSlot | null>;
+  updateStaticPoolSlot(
+    slotId: string,
+    patch: Partial<Pick<StaticPoolSlot, "country_code" | "account_id" | "proxy_ip" | "proxy_port" | "proxy_user" | "proxy_pass">>,
+  ): Promise<StaticPoolSlot>;
+  countStaticPoolSlotsByOrder(): Promise<Record<string, number>>;
   updateOrder(id: string, patch: OrderPatch): Promise<void>;
   setOrderAccount(orderId: string, accountId: string | null): Promise<void>;
   extendOrder(orderId: string, days: number, newOrderNo: string | null): Promise<Order>;

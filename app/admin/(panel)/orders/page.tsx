@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AddRotatingOrderForm } from "@/components/admin/AddRotatingOrderForm";
+import { AddStaticPoolOrderForm } from "@/components/admin/AddStaticPoolOrderForm";
 import { AddOrderForm } from "@/components/admin/OrderForms";
 import { SearchIcon } from "@/components/icons";
 import { Badge, Button, buttonClass, Card, cn, inputClass } from "@/components/ui";
@@ -29,13 +30,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const filter = (ORDER_FILTERS.some((f) => f.value === params.filter) ? params.filter : "semua") as OrderFilter;
 
   const repo = db();
-  const [orders, accounts, customers, catalog, invoices] = await Promise.all([
+  const [orders, accounts, customers, catalog, invoices, slotCounts] = await Promise.all([
     repo.listOrders(),
     repo.listAccounts(),
     repo.listCustomers(),
     getCatalog(),
     checkoutEnabled() ? repo.listInvoices() : Promise.resolve([]),
+    repo.countStaticPoolSlotsByOrder(),
   ]);
+  const dcPrices = catalog.semuaPaket
+    .filter((p) => p.kategoriId === "datacenter")
+    .map((p) => ({ ip: p.ip, bandwidthGb: p.bandwidthGb, hargaRp: p.hargaRp }));
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const customerById = new Map(customers.map((c) => [c.id, c]));
   const invoiceSkuByOrder = new Map(
@@ -81,6 +86,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <AddRotatingOrderForm defaultDate={jakartaDateInput(30)} gatewayConfigured={Boolean(getRotatingGatewayConfig())} />
         </Card>
       </div>
+
+      <Card>
+        <div className="mb-3">
+          <h2 className="font-semibold text-ink">Add static datacenter order (from pool)</h2>
+          <p className="text-xs text-muted">
+            Allocate dedicated static IPs from healthy datacenter pool accounts with metered 250 GB / 1.000 GB
+            bandwidth, region selection, and automatic same-region failover.
+          </p>
+        </div>
+        <AddStaticPoolOrderForm gatewayConfigured={Boolean(getRotatingGatewayConfig())} dcPrices={dcPrices} />
+      </Card>
 
       <Card>
         <form className="mb-4 flex flex-col gap-2 sm:flex-row" method="get">
@@ -137,8 +153,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   const badge = STATE_BADGE[state];
                   const account = order.account_id ? accountById.get(order.account_id) : undefined;
                   const rotating = order.order_type === "rotating";
+                  const staticPool = order.order_type === "static_pool";
+                  const slotCount = slotCounts[order.id] ?? 0;
                   const pemilik = order.customer_id ? customerById.get(order.customer_id) : undefined;
-                  const plan = resolveOrderPlan(order, account, catalog, invoiceSkuByOrder.get(order.id));
+                  const plan = resolveOrderPlan(order, account, catalog, invoiceSkuByOrder.get(order.id), slotCount);
                   return (
                     <tr key={order.id}>
                       <td className="py-2.5 pr-3 font-mono">
@@ -150,11 +168,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                             <Badge tone="blue">Rotating</Badge>
                           </span>
                         )}
+                        {staticPool && (
+                          <span className="ml-2 align-middle">
+                            <Badge tone="yellow">Static Pool</Badge>
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3">{order.nama_customer ?? "-"}</td>
                       <td className="py-2.5 pr-3">
                         {rotating ? (
                           <span className="text-muted">Rotating pool</span>
+                        ) : staticPool ? (
+                          <span className="text-muted">DC pool ({slotCount} IP)</span>
                         ) : account ? (
                           account.label
                         ) : (

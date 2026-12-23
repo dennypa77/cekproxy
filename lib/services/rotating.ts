@@ -113,7 +113,7 @@ function probeProxy(proxy: PoolProxy): Promise<ProbeResult> {
   });
 }
 
-async function checkProxyHealth(accountId: string, sample: PoolProxy, refresh: boolean): Promise<ProbeResult> {
+export async function checkProxyHealth(accountId: string, sample: PoolProxy, refresh: boolean): Promise<ProbeResult> {
   const { value } = await cached(
     `rotating:health:${accountId}`,
     HEALTH_TTL,

@@ -123,7 +123,8 @@ export default async function OrderPage({ params }: { params: Promise<{ no: stri
   }
 
   // Customer cukup melihat Datacenter atau Residential (null jika info plan belum tersinkron).
-  const jenisProxy = customerPlanLabel(account);
+  const isPooledStatic = order.order_type === "static_pool";
+  const jenisProxy = isPooledStatic ? "Datacenter" : customerPlanLabel(account);
 
   return (
     <>
@@ -139,6 +140,7 @@ export default async function OrderPage({ params }: { params: Promise<{ no: stri
       jenisProxy={jenisProxy}
       initialReplaceUsed={order.replace_used}
       initialReplaceQuota={order.replace_quota}
+      isPooledStatic={isPooledStatic}
       backHref={backHref}
       backLabel={backLabel}
     />

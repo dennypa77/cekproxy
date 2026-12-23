@@ -10,7 +10,10 @@ export type RotatingDenied = { status: number; error: string; retryAfter?: numbe
  * Validasi akses API rotating: kunci benar, pesanan aktif, belum expired,
  * dan belum melewati batas permintaan per menit.
  */
-export async function authorizeRotating(request: Request): Promise<{ ok: true; order: Order } | { ok: false; denied: RotatingDenied }> {
+export async function authorizeRotating(
+  request: Request,
+  options: { allowStaticPool?: boolean } = {},
+): Promise<{ ok: true; order: Order } | { ok: false; denied: RotatingDenied }> {
   const ip = getClientIp(request.headers);
   const url = new URL(request.url);
   const header = request.headers.get("x-api-key") ?? request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
@@ -28,7 +31,9 @@ export async function authorizeRotating(request: Request): Promise<{ ok: true; o
   if (!key || !ROTATING_KEY_PATTERN.test(key)) return rejectKey();
 
   const order = await db().getOrderByApiKey(key);
-  if (!order || order.order_type !== "rotating") return rejectKey();
+  const allowedType =
+    order && (order.order_type === "rotating" || (options.allowStaticPool && order.order_type === "static_pool"));
+  if (!order || !allowedType) return rejectKey();
   if (!order.is_active) {
     return { ok: false, denied: { status: 403, error: "Order is not active. Contact us on WhatsApp." } };
   }
